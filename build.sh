@@ -2,7 +2,7 @@
 # Cross-compiles the Kindle PW3 programs (ARMv7, static, no libc) into out/.
 set -e
 cd "$(dirname "$0")"
-MC=src/rd # rdgeneric, from github.com/pragyaangaur/Can-It-Run-Minecraft
+MC=src/rd # rdgeneric, from github.com/pragyaangaur/can-it-run-minecraft
 F="--target=armv7a-linux-gnueabi -mfloat-abi=softfp -mfpu=vfpv3-d16 -marm -O2 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -ffp-contract=off -fno-pic -Wall -Isrc"
 mkdir -p out/obj
 clang $F -I"$MC" -c src/minecraft.c -o out/obj/minecraft.o
