@@ -77,6 +77,21 @@ static int draw_dashboard_sleep(void) {
     return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
+/* Runs wlan up or down and waits for it ("up" returns at once). */
+static void wlan(const char *arg) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        int null = open("/dev/null", O_RDONLY);
+        dup2(null, 0);
+        /* The screen and input stay with the app, not with wpa_supplicant
+         * and udhcpc, which wlan starts and which outlive it. */
+        for (int fd = 3; fd < 256; fd++) close(fd);
+        execl("/usr/local/bin/wlan", "wlan", arg, (char *)0);
+        _exit(127);
+    }
+    if (pid > 0) waitpid(pid, 0, 0);
+}
+
 static int stay_awake(void) {
     return (keyfd >= 0 || keyfd2 >= 0) && access(SSH_WIFI_FLAG, F_OK) == 0 && access(SSH_AWAKE_FLAG, F_OK) == 0;
 }
@@ -110,10 +125,12 @@ static void sleep_now(void) {
         /* Returns once the power button wakes us. The kernel can refuse
          * (a driver busy, or the USB cable in), and the write then fails
          * at once: stay on the sleep screen until the button instead of
-         * waking straight back up. */
+         * waking straight back up. Wi-Fi goes down first: see wlan. */
+        wlan("down");
         int ok = (f = fopen("/sys/power/state", "w")) != 0;
         if (ok) { ok = fputs("mem\n", f) >= 0; ok = (fclose(f) == 0) && ok; }
         if (!ok && keys) wait_for_power();
+        wlan("up");
     }
     if (light >= 0 && (f = fopen(SLEEP_LIGHT, "w"))) { fprintf(f, "%d\n", light); fclose(f); }
     unsnap(&page);
