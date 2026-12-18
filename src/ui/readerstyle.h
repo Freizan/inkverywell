@@ -1,0 +1,154 @@
+/* readerstyle.h: Books' text and display settings, the same for every
+ * book. Font, line spacing and margins go to MuPDF as CSS in STYLE_CSS,
+ * which Books passes to render.js on open. The weight is a grey curve
+ * applied as a page is drawn, and the page flash sets eink.h's
+ * flash_pages. The defaults add no CSS, so a book looks as it did before
+ * these settings. Include it once, after ui.h, with STATE_DIR defined. */
+#ifndef READERSTYLE_H
+#define READERSTYLE_H
+#include <ctype.h>
+#include <dirent.h>
+#include <math.h>
+#include <strings.h>
+
+#define SETTINGS STATE_DIR "/settings.txt"
+#define STYLE_CSS "/tmp/inkwell.css"
+#define READER_FONTS "/mnt/us/fonts"
+#define INKWELL_FONTS "/usr/share/fonts/inkwell"
+
+/* A font family has a file for each of its styles that it comes with.
+ * MuPDF fakes the bold or italic of a style that has to borrow a file. */
+enum { REGULAR, BOLD, ITALIC, BOLD_ITALIC };
+static const char *const STYLE_NAMES[] = {"regular", "bold", "italic", "bolditalic"};
+typedef struct { char name[64], file[4][300]; } font_family;
+static font_family fonts[32];
+static int nfonts;
+
+static const char *const SPACINGS[] = {"Book's own", "1.2", "1.4", "1.6", "1.8"};
+static const struct { const char *name, *css; } MARGINS[] = {
+    {"Narrow", "@page { margin: 1.5em 1em !important; }\n"},
+    {"Normal", ""}, /* MuPDF's own, 3em 2em */
+    {"Wide", "@page { margin: 3em 3.5em !important; }\n"},
+};
+static const struct { const char *name; float gamma; } WEIGHTS[] = {{"Normal", 1}, {"Dark", 1.6f}, {"Darker", 2.5f}};
+static const int FLASHES[] = {0, 1, 2, 3, 4, 6, 8, 12, 16}; /* 0 is display.conf's interval */
+#define COUNT(a) (int)(sizeof a / sizeof *a)
+
+static struct { int font, spacing, margins, weight, flash; } style = {0, 0, 1, 0, 0};
+
+/* Adds a font file to its family. The family is the name before the first
+ * dash and the style is what follows, so Literata-BoldItalic.ttf is
+ * Literata in bold italic. A style named exactly takes the place of a near
+ * one, such as SemiBold for bold or Light for regular. */
+static void font_add(const char *dir, const char *file) {
+    const char *dot = strrchr(file, '.'), *dash = strchr(file, '-');
+    if (!dot || (strcasecmp(dot, ".ttf") && strcasecmp(dot, ".otf")) || strchr(file, '"')) return;
+    if (!dash || dash > dot) dash = dot;
+    char name[64], st[64];
+    int n = 0;
+    snprintf(name, sizeof name, "%.*s", (int)(dash - file), file);
+    for (const char *c = dash + 1; c < dot && n < (int)sizeof st - 1; c++) st[n++] = (char)tolower((unsigned char)*c);
+    st[n] = 0;
+    if (!name[0]) return;
+    int slot = (strstr(st, "bold") ? BOLD : REGULAR) | (strstr(st, "italic") || strstr(st, "oblique") ? ITALIC : 0);
+    int exact = !strcmp(st, STYLE_NAMES[slot]) || (slot == REGULAR && !n);
+    font_family *f = fonts;
+    while (f < fonts + nfonts && strcmp(f->name, name)) f++;
+    if (f == fonts + nfonts) {
+        if (nfonts == COUNT(fonts)) return;
+        snprintf(f->name, sizeof f->name, "%s", name);
+        nfonts++;
+    }
+    if (!f->file[slot][0] || exact) snprintf(f->file[slot], sizeof f->file[slot], "%s/%s", dir, file);
+}
+
+/* The file for a style, or the nearest one the family has: the same
+ * weight upright, then the same slant, then any. */
+static const char *font_file(const font_family *f, int slot) {
+    const int near[] = {slot, slot & BOLD, slot & ITALIC, REGULAR, BOLD, ITALIC, BOLD_ITALIC};
+    for (int i = 0; i < COUNT(near); i++) if (f->file[near[i]][0]) return f->file[near[i]];
+    return 0;
+}
+
+static int family_cmp(const void *a, const void *b) {
+    return strcasecmp(((const font_family *)a)->name, ((const font_family *)b)->name);
+}
+
+/* The fonts to pick from: the book's own, MuPDF's serif, Inkwell's Inter,
+ * then each family in dir, by name. */
+static void font_families_scan(const char *dir) {
+    memset(fonts, 0, sizeof fonts);
+    nfonts = 2;
+    snprintf(fonts[0].name, sizeof fonts[0].name, "Book's own");
+    snprintf(fonts[1].name, sizeof fonts[1].name, "Serif"); /* no file: MuPDF's own */
+    font_add(INKWELL_FONTS, "Inter-Regular.ttf");
+    font_add(INKWELL_FONTS, "Inter-SemiBold.ttf");
+    int first = nfonts;
+    DIR *d = opendir(dir);
+    struct dirent *de;
+    while (d && (de = readdir(d))) if (de->d_name[0] != '.') font_add(dir, de->d_name);
+    if (d) closedir(d);
+    qsort(fonts + first, nfonts - first, sizeof *fonts, family_cmp);
+}
+
+static void style_css(FILE *f) {
+    const font_family *ff = &fonts[style.font];
+    if (style.font) {
+        int own = font_file(ff, REGULAR) != 0; /* Serif has no file */
+        for (int s = 0; own && s < 4; s++)
+            fprintf(f, "@font-face { font-family: inkwell-text; font-weight: %s; font-style: %s; src: url(\"%s\"); }\n",
+                    s & BOLD ? "bold" : "normal", s & ITALIC ? "italic" : "normal", font_file(ff, s));
+        fprintf(f, "* { font-family: %s !important; }\npre, code, tt, kbd, samp { font-family: monospace !important; }\n",
+                own ? "inkwell-text" : "serif");
+    }
+    if (style.spacing) fprintf(f, "* { line-height: %s !important; }\n", SPACINGS[style.spacing]);
+    fputs(MARGINS[style.margins].css, f);
+}
+
+/* Writes the style for render.js and says where it is, or "" for none. */
+static const char *style_file(void) {
+    FILE *f = fopen(STYLE_CSS, "w");
+    if (!f) return "";
+    style_css(f);
+    return fclose(f) ? "" : STYLE_CSS;
+}
+
+static void settings_save(void) {
+    mkdir(STATE_DIR, 0755);
+    FILE *f = save_begin(SETTINGS);
+    if (!f) return;
+    fprintf(f, "font %s\nspacing %d\nmargins %d\nweight %d\nflash %d\n", fonts[style.font].name, style.spacing,
+            style.margins, style.weight, FLASHES[style.flash]);
+    save_end(f, SETTINGS, 0);
+}
+
+/* Reads the settings, after font_families_scan. A font that is gone, or a
+ * value out of range, keeps the first choice. */
+static void settings_load(const char *path) {
+    char line[200];
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0;
+        char *v = strchr(line, ' ');
+        if (!v) continue;
+        *v++ = 0;
+        int k = atoi(v);
+        if (!strcmp(line, "font")) { for (int i = 0; i < nfonts; i++) if (!strcmp(fonts[i].name, v)) style.font = i; }
+        else if (!strcmp(line, "spacing") && k >= 0 && k < COUNT(SPACINGS)) style.spacing = k;
+        else if (!strcmp(line, "margins") && k >= 0 && k < COUNT(MARGINS)) style.margins = k;
+        else if (!strcmp(line, "weight") && k >= 0 && k < COUNT(WEIGHTS)) style.weight = k;
+        else if (!strcmp(line, "flash")) { for (int i = 0; i < COUNT(FLASHES); i++) if (FLASHES[i] == k) style.flash = i; }
+    }
+    if (f) fclose(f);
+    flash_pages = FLASHES[style.flash];
+}
+
+/* The Weight setting: a curve that darkens the greys at the edges of
+ * letters, which makes thin type thicker on the panel. White paper and
+ * black ink stay as they are. */
+static unsigned char ink[256];
+static void ink_set(float gamma) {
+    for (int v = 0; v < 256; v++) ink[v] = (unsigned char)(255 * powf(v / 255.0f, gamma) + 0.5f);
+}
+
+#endif

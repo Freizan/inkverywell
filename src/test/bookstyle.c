@@ -2,9 +2,9 @@
  * families by name, the nearest file for a missing style, the CSS sent to
  * MuPDF, and settings.txt read back. Usage: bookstyle <scratch dir> */
 #define _GNU_SOURCE
-#define main books_main
-#include "../ui/books.c"
-#undef main
+#define STATE_DIR "/nonexistent"
+#include "../ui/ui.h"
+#include "../ui/readerstyle.h"
 
 static unsigned checks;
 static void check(int ok, const char *what) {
