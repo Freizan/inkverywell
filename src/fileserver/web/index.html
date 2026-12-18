@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Inkwell Files</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="app">
+    <header class="top">
+      <div>
+        <h1>Inkwell Files</h1>
+        <p id="summary" class="muted">Connecting...</p>
+      </div>
+      <button id="refresh" class="small" type="button">Refresh</button>
+    </header>
+
+    <section id="login" class="card hidden" aria-labelledby="login-title">
+      <h2 id="login-title">Enter the PIN shown on the Kindle</h2>
+      <form id="login-form">
+        <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="one-time-code"
+               maxlength="6" pattern="[0-9]{6}" placeholder="6-digit PIN" required>
+        <button type="submit">Unlock</button>
+      </form>
+      <p id="login-error" class="error"></p>
+    </section>
+
+    <section id="manager" class="hidden">
+      <nav id="crumbs" class="crumbs" aria-label="Folder path"></nav>
+      <p id="library" class="muted"></p>
+
+      <section id="drop" class="drop" tabindex="0">
+        <p><strong>Drop files here</strong> or choose files to upload.</p>
+        <div class="upload-row">
+          <input id="files" type="file" multiple>
+          <label class="check"><input id="overwrite" type="checkbox"> Overwrite files with the same name</label>
+          <button id="upload" type="button">Upload</button>
+        </div>
+        <progress id="progress" max="100" value="0" class="hidden"></progress>
+        <p id="upload-status" class="muted"></p>
+      </section>
+
+      <div class="toolbar">
+        <button id="mkdir" type="button">New folder</button>
+      </div>
+
+      <ul id="entries" class="entries"></ul>
+      <p id="empty" class="muted hidden">This folder is empty.</p>
+      <p id="error" class="error"></p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
