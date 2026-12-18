@@ -80,6 +80,8 @@ Tap an app to open it, and tap the round arrow in the top left corner to go back
 
 **The time zone.** Inkwell uses UTC until you tell it otherwise. Open `linux/timezone` on the Kindle's drive and replace `UTC` with your zone name, for example `Europe/London`, `America/New_York` or `Asia/Kolkata`. It takes effect at the next boot.
 
+**Ghosting.** E-ink keeps a faint trace of earlier pages. Inkwell flashes the whole screen when an app opens or closes, and after every few pages. Tap the clock on the home screen to flash it at any time. To flash more or less often, copy `linux/display.conf.example` on the Kindle's drive to `linux/display.conf` and set `full_refresh_pages`.
+
 **SSH to your computer.** On a Mac, turn on Remote Login in System Settings, under General and then Sharing. In the Terminal app, `ssh yourname@192.168.15.201` then connects to the Mac over the USB cable. The address is the one Inkwell hands the computer, and Linux computers work the same way with their SSH server running.
 
 **Your files.** Notes are in `notes`, sketches are in `sketches`, arXiv papers are in `arxiv`, chess games are in `chess` and Doom saves are in `doom` on the Kindle's drive. While Inkwell runs, the USB port is a network link, so to reach the drive you open the normal Kindle UI once (below) and plug in the cable. With SSH over Wi-Fi on, `scp -P 2022 book.epub root@<address>:/mnt/us/documents/` copies a file to the drive without leaving Inkwell.

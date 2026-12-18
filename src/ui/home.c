@@ -3,7 +3,8 @@
  * frontlight slider. The sleep screen lives in sleep.h. An app that exits
  * 10, 11 or 12 (Settings does) asks own-init for the stock Kindle UI, a
  * reboot or power off, so home exits with that code. Dragging an app onto
- * another place moves it there, and the order is saved to /etc/own/apps. */
+ * another place moves it there, and the order is saved to /etc/own/apps.
+ * A tap on the clock flashes the screen clean. */
 #include "ui.h"
 #include <signal.h>
 #include <time.h>
@@ -348,6 +349,8 @@ int main(int argc, char **argv) {
             redraw_slider(SLIDER_UP);
             continue;
         }
+        /* a tap on the clock redraws everything with a flash, to clear ghosting */
+        if (e.y < RULE_Y && e.uy < RULE_Y) { draw_home(1); continue; }
         /* lifted on another place, well away from where it landed: a move */
         int to = app_at(e.ux, e.uy), from = drag;
         drag = over = -1;
