@@ -250,7 +250,10 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
     field_draw(buf, secret, shown);
     if (secret) pill(show_btn, "Show", 0);
     kb_draw();
-    flip();
+    /* The prompt replaces the whole page, and the keyboard leaves a strong
+     * ghost, so the screen flashes on the way in and the caller's next page
+     * flashes on the way out. */
+    flip_flash();
     for (;;) {
         event e = input_wait(dirty ? 600 : -1);
         if (e.type == EV_NONE) {
@@ -264,7 +267,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
             continue;
         }
         if (e.type != EV_TAP) continue;
-        if (hit(back_btn, e.x, e.y)) { press_forget(); return 0; }
+        if (hit(back_btn, e.x, e.y)) { press_forget(); screen_taken_back(); return 0; }
         if (secret && hit(show_btn, e.x, e.y)) {
             press_forget();
             shown = !shown;
@@ -275,7 +278,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
         }
         int c = kb_tap(e.x, e.y), len = strlen(buf);
         if (c == K_NONE) continue;
-        if (c == K_ENTER) return 1;
+        if (c == K_ENTER) { screen_taken_back(); return 1; }
         if (c == K_BACK) {
             while (len > 0 && (buf[len - 1] & 0xC0) == 0x80) len--;
             if (len > 0) buf[len - 1] = 0;
