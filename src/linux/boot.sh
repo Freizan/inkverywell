@@ -12,13 +12,46 @@ R=/mnt/own
 # Run from a copy, so editing boot.sh on the userstore can't break a running boot.
 case "$0" in
 /tmp/*) ;;
-*) cp "$0" /tmp/ownlinux-boot.sh && exec sh /tmp/ownlinux-boot.sh ;;
+*) cp "$0" /tmp/ownlinux-boot.sh && exec sh /tmp/ownlinux-boot.sh "$@" ;;
 esac
 # Keep the log from growing on the userstore for ever: past 256 KB the old
 # one moves to boot.log.1, which replaces the one before.
 [ "$(wc -c < "$D/boot.log" 2>/dev/null || echo 0)" -gt 262144 ] && mv -f "$D/boot.log" "$D/boot.log.1"
 exec >>"$D/boot.log" 2>&1
-echo "=== $(date) boot"
+echo "=== $(date) boot $*"
+
+# Updates. inkwell-update stages a checked release as alpine.img.new and
+# boot.sh.new. Only this script swaps images, and only before alpine.img is
+# mounted. The image it replaces stays as alpine.img.old, with its boot.sh as
+# boot.sh.old, until the next update.
+
+# Puts the previous image and its boot.sh back, and drops anything staged.
+roll_back() {
+    [ -f "$IMG.old" ] && mv -f "$IMG.old" "$IMG"
+    [ -f "$D/boot.sh.old" ] && mv -f "$D/boot.sh.old" "$D/boot.sh"
+    rm -f "$D/UPDATE_TRYING" "$D/ROLLBACK" "$D/UPDATE_READY" "$IMG.new" "$D/boot.sh.new"
+    sync
+}
+
+# The first boot of a new image is its trial. Every release's own-init
+# re-arms BOOT_OWN once the home screen has stayed up, so a BOOT_OWN.trying
+# still here means the trial never got that far. "switched" is the boot.sh
+# that has just been installed, carrying on with this boot.
+if [ "${1-}" != switched ]; then
+    if [ -f "$D/ROLLBACK" ]; then
+        echo "rolling back on request"
+        roll_back
+        exec sh "$D/boot.sh"
+    elif [ -f "$D/UPDATE_TRYING" ] && [ -f "$D/BOOT_OWN.trying" ]; then
+        echo "update $(cat "$D/UPDATE_TRYING") never reached the home screen, rolling back"
+        roll_back
+        exec sh "$D/boot.sh"
+    elif [ -f "$D/UPDATE_TRYING" ]; then
+        echo "update $(cat "$D/UPDATE_TRYING") confirmed"
+        rm -f "$D/UPDATE_TRYING"
+        sync
+    fi
+fi
 
 # The home screen's "Kindle UI" button asks for one stock boot.
 if [ -f "$D/STOCK_ONCE" ]; then
@@ -29,10 +62,28 @@ if [ -f "$D/STOCK_ONCE" ]; then
 fi
 
 # One shot: until own-init re-arms the flag, a hang or crash makes the next boot stock.
-mv "$D/BOOT_OWN" "$D/BOOT_OWN.trying"
+# The switched boot.sh finds it already moved.
+[ -f "$D/BOOT_OWN" ] && mv "$D/BOOT_OWN" "$D/BOOT_OWN.trying"
 sync
 
 mounted() { grep -q " $1 " /proc/mounts; }
+
+# A staged update becomes alpine.img, and this boot is its trial. UPDATE_TRYING
+# goes first and the previous fallback goes before it, so a power cut part way
+# leaves roll_back the files it needs. The new boot.sh carries on from here.
+if [ -f "$D/UPDATE_READY" ] && [ -f "$IMG.new" ] && [ -f "$D/boot.sh.new" ] && ! mounted $R; then
+    echo "installing update $(cat "$D/UPDATE_READY")"
+    rm -f "$IMG.old" "$D/boot.sh.old"
+    sync
+    mv -f "$D/UPDATE_READY" "$D/UPDATE_TRYING"
+    sync
+    cp "$D/boot.sh" "$D/boot.sh.old"
+    mv -f "$D/boot.sh.new" "$D/boot.sh"
+    mv -f "$IMG" "$IMG.old"
+    mv -f "$IMG.new" "$IMG"
+    sync
+    exec sh "$D/boot.sh" switched
+fi
 
 # Stops everything in our system and fully lets go of alpine.img. Fails if the
 # image is still open anywhere.
@@ -60,7 +111,13 @@ rearm() { [ -f "$D/BOOT_OWN.trying" ] && mv "$D/BOOT_OWN.trying" "$D/BOOT_OWN"; 
 [ -d $R ] || { mntroot rw; mkdir -p $R; mntroot ro; }
 if ! mounted $R; then
     e2fsck -p "$IMG"
-    mount -o loop,noatime -t ext3 "$IMG" $R || { echo "mount failed"; rearm; exit 1; }
+    if ! mount -o loop,noatime -t ext3 "$IMG" $R; then
+        echo "mount failed"
+        rearm
+        # A new image that does not even mount goes back at once.
+        [ -f "$D/UPDATE_TRYING" ] && roll_back && exec sh "$D/boot.sh"
+        exit 1
+    fi
 fi
 # A PW4 release must never start its apps on another board. Check the
 # image's marker before binding host filesystems or changing any drivers.
