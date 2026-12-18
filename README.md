@@ -23,7 +23,7 @@ These clips are from a real Kindle Paperwhite 3. Some are sped up, and each capt
 ## What is on it
 
 - **Quill** is a chatbot that runs SmolLM2 through llama.cpp on the Kindle's own processor. It writes its answer word by word at about 1.7 words per second with the quick model, and a slower smart model can be added. Nothing leaves the device.
-- **Books** reads EPUB, PDF, MOBI, FB2 and text files from the `documents` folder through MuPDF. Books reflow to eight font sizes, and PDFs are shown with their margins trimmed, or in a Columns mode that cuts a two-column paper into strips the width of the screen. You tap the right of the page to go on and the left to go back. The top opens a page slider, the table of contents and bookmarks, and every book reopens on the page where you left it. **Aa** in the menu sets the font, line spacing and margins, darker text for thin type, how often the page flashes, and the orientation: a book can lie sideways for a Kindle turned to the right or left. Hold a word for half a second to look it up in your dictionaries, or tap the magnifier in the menu to type one. Drag after the hold to highlight a passage or add a note, and export them all for a computer.
+- **Books** reads EPUB, PDF, MOBI, FB2 and text files from the `documents` folder through MuPDF. Books reflow to eight font sizes, and PDFs are shown with their margins trimmed, or in a Columns mode that cuts a two-column paper into strips the width of the screen. You tap the right of the page to go on and the left to go back. The top opens a page slider, the table of contents and bookmarks, and every book reopens on the page where you left it. **Aa** in the menu sets the font, line spacing and margins, darker text for thin type, how often the page flashes, in the Paperwhite 4 edition, where a book can also lie sideways with the Kindle turned to the right or left. Hold a word for half a second to look it up in your dictionaries, or tap the magnifier in the menu to type one. Drag after the hold to highlight a passage or add a note, and export them all for a computer.
 - **Comics.** Books also opens CBZ and CBT comics. They open in a Panels view: each page is shown whole, then panel by panel, each zoomed to fill the screen, in reading order. Inkwell finds the panels itself from the gutters between them, white or black. **Whole page** in the menu turns it off for that comic, and greys are dithered so shading doesn't come out in bands.
 - **Dashboard** is a page to leave on: a clock, the weather now and for the next days, your calendars, and lines and buttons from a small server on your computer, such as its load or a button that locks its screen. While it is open the Kindle doesn't go to sleep by itself, so it keeps itself up to date. It can also be the sleep screen. [The Dashboard](#the-dashboard) explains how to set it up.
 - **arXiv** fetches a paper by its number, such as `1706.03762`, and shows its title, authors and abstract. **Save offline** downloads the PDF to the `arxiv` folder and opens it in Books, and saved papers stay listed for reading without Wi-Fi.
@@ -56,9 +56,19 @@ The home screen also has a clock, the date, the battery and a frontlight slider.
 
 ## Install
 
-You need a **Kindle Paperwhite 3** (the 7th generation, from 2015) or a **Kindle Paperwhite 4** (the 10th generation, from 2018) that is already jailbroken. [kindlemodding.org](https://kindlemodding.org) explains how to jailbreak it, for example with WinterBreak. The original Inkwell was built and tested on a Paperwhite 3 with firmware 5.16.2.1.1, and the port on a Paperwhite 4 with firmware 5.18.1. It needs about 1.5 GB of free space. The same release works on both models and finds out at boot which one it is on.
+You need a **Kindle Paperwhite 3** (the 7th generation, from 2015) or a **Kindle Paperwhite 4** (the 10th generation, from 2018) that is already jailbroken. [kindlemodding.org](https://kindlemodding.org) explains how to jailbreak it, for example with WinterBreak. The original Inkwell was built and tested on a Paperwhite 3 with firmware 5.16.2.1.1, and the port on a Paperwhite 4 with firmware 5.18.1. It needs about 1.5 GB of free space. Choose the release for your device below. Both editions use the same source tree and the common edition detects the model at boot. The PW4 edition checks its target at boot and returns to the stock UI if PW4 detection fails.
 
-1. Download the `Inkwell` zip file from the [latest release](https://github.com/pragyaangaur/inkwell/releases/latest) and unzip it. It contains two folders, `linux` and `documents`.
+| Device | Recommended release | Hardware coverage |
+| --- | --- | --- |
+| Paperwhite 3 (7th gen, 5.16.2.1.1) | [v1.4.0 common](https://github.com/pragyaangaur/inkwell/releases/tag/v1.4.0) or [v1.2.0](https://github.com/pragyaangaur/inkwell/releases/tag/v1.2.0) | v1.2.0 booted and tested from scratch; v1.4.0 hardware testing pending |
+| Paperwhite 4 (10th gen, 5.18.1) | [v1.5.0 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.5.0) or v1.4.0 common | Contributor-tested app changes; final release image boot testing pending |
+| Paperwhite 2 (6th gen) | Unsupported | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5) |
+| Kindle Basic 4 (KT4) | Unsupported | [Display support request #7](https://github.com/pragyaangaur/inkwell/issues/7) |
+| Paperwhite 5 (11th gen) | Unsupported | [Framebuffer and stock recovery report #10](https://github.com/pragyaangaur/inkwell/issues/10) |
+
+v1.4.0 adds custom typography, dictionaries, highlights and notes on the existing PW3/PW4 display paths. v1.5.0 adds landscape reading and the revised E Ink refresh and typing policy for the PW4. [Wi-Fi recovery after suspend on PW4](https://github.com/pragyaangaur/inkwell/issues/23) is still being investigated. Hardware reports with the model, firmware, release version and the result of returning to the stock UI are welcome.
+
+1. Download the `Inkwell` zip file from the release for your device in the table above and unzip it. It contains two folders, `linux` and `documents`.
 2. Connect the Kindle to your computer with a USB cable, so it shows up as a drive.
 3. Copy both folders to the top of the Kindle's drive. The `documents` folder already exists there, so let your computer merge the two.
 4. Eject the Kindle and unplug it.
@@ -84,7 +94,7 @@ Tap an app to open it, and tap the round arrow in the top left corner to go back
 
 **The time zone.** Inkwell uses UTC until you tell it otherwise. Open `linux/timezone` on the Kindle's drive and replace `UTC` with your zone name, for example `Europe/London`, `America/New_York` or `Asia/Kolkata`. It takes effect at the next boot.
 
-**Ghosting.** E-ink keeps a faint trace of earlier pages. Inkwell flashes the whole screen when an app opens or closes, and after every few pages. Tap the clock on the home screen, or the page number in Books, to flash it at any time. **Aa** in Books sets its own interval. To flash more or less often, copy `linux/display.conf.example` on the Kindle's drive to `linux/display.conf` and set `full_refresh_pages`.
+**Ghosting (PW4 edition).** E-ink keeps a faint trace of earlier pages. Inkwell flashes the whole screen when an app opens or closes, and after every few pages. Tap the clock on the home screen, or the page number in Books, to flash it at any time. **Aa** in Books sets its own interval. To flash more or less often, copy `linux/display.conf.example` on the Kindle's drive to `linux/display.conf` and set `full_refresh_pages`.
 
 **SSH to your computer.** On a Mac, turn on Remote Login in System Settings, under General and then Sharing. In the Terminal app, `ssh yourname@192.168.15.201` then connects to the Mac over the USB cable. The address is the one Inkwell hands the computer, and Linux computers work the same way with their SSH server running.
 
@@ -114,7 +124,7 @@ Inkwell is built so that a failure leads back to the normal Kindle. The boot scr
 
 Two logs help with problems. `linux/boot.log` on the Kindle's drive records each boot, and `/var/log/own.log` inside Inkwell records networking and the home screen.
 
-Only the Paperwhite 3 and Paperwhite 4 have been tested. Other Kindles on the same chips (the i.MX6 SoloLite, or the i.MX6 SoloLite Lite in the Paperwhite 4) may boot it, but their screen size, touch panel, Wi-Fi chip or frontlight may differ. If you try another model, the fallback above still applies.
+The compatibility table above records hardware testing. Other Kindles may have different display geometry, touch, Wi-Fi and frontlight drivers and need a model-specific port.
 
 ## SSH (optional)
 
@@ -164,7 +174,7 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 
 ## The Paperwhite 4 port
 
-[Pietro Boccaletto](https://github.com/akaped) ported Inkwell to the Paperwhite 4 and tested it there. The Paperwhite 4 has the same 1072x1448 screen as the Paperwhite 3, but almost every driver underneath is different. One image runs on both: the programs read `/proc/device-tree/compatible` (the Paperwhite 3's kernel has no device tree, the Paperwhite 4's says `amzn,imx6sll-rex`) and pick the right behaviour.
+[Pietro Boccaletto](https://github.com/akaped) ported Inkwell to the Paperwhite 4 and tested it there. The Paperwhite 4 has the same 1072x1448 screen as the Paperwhite 3, but almost every driver underneath is different. The common image targets both: the programs read `/proc/device-tree/compatible` (the Paperwhite 3's kernel has no device tree, the Paperwhite 4's says `amzn,imx6sll-rex`) and pick the right behaviour.
 
 | | Paperwhite 3 | Paperwhite 4 |
 | --- | --- | --- |
@@ -184,7 +194,7 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 ## Things learned on the way
 
 - **The e-ink refresh ioctl.** `MXCFB_SEND_UPDATE` on this kernel takes a 72-byte struct (`0x4048462E`). The 76-byte form from newer kernel headers returns `EINVAL`, and the screen then never updates.
-- **Refresh speeds.** Measured on the device, a refresh takes the same time whatever the region size. Inkwell uses A2 for anything interactive and partial GC16 for page changes, with a full flash when an app opens and after every eight screens of partial updates (six on the Paperwhite 4) to clear ghosting.
+- **Refresh speeds.** Measured on the device, a refresh takes the same time whatever the region size. Inkwell uses A2 for anything interactive and partial GC16 for page changes, with periodic full flashes to clear ghosting. The common edition flashes on every eighth page change on PW3 and every sixth on PW4. The PW4 edition also counts direct partial updates and flashes at app transitions.
 
   | Waveform | Time | Use |
   | --- | --- | --- |
@@ -228,7 +238,7 @@ tools/fetch.sh
 ./build-rootfs.sh
 ```
 
-`tools/fetch.sh` downloads the Alpine minirootfs and packages, a sysroot made from Alpine's musl and libc++ packages, llama.cpp v0.7.0, the shareware Doom WAD and the three models into `downloads/`. `./build-rootfs.sh` compiles everything and writes `out/alpine.img`, and `tools/release.sh 1.1.0` builds the release zip in `dist/`. Set `TZ_NAME` to change the image's default time zone. If `keys/` holds a key from `./ssh.sh`, the image you build includes it.
+`tools/fetch.sh` downloads the Alpine minirootfs and packages, a sysroot made from Alpine's musl and libc++ packages, llama.cpp v0.7.0, the shareware Doom WAD and the three models into `downloads/`. `./build-rootfs.sh` compiles everything and writes `out/alpine.img`, and `tools/release.sh 1.4.0 common` builds the common release ZIP in `dist/`, and `tools/release.sh 1.5.0 pw4` builds the PW4-only edition. The `release-target` file records the default edition for that Git revision and CI uses it when building tags. Set `TZ_NAME` to change the image's default time zone. If `keys/` holds a key from `./ssh.sh`, the image you build includes it.
 
 | Path | What it holds |
 | --- | --- |
@@ -245,7 +255,7 @@ tools/fetch.sh
 
 ## Credits
 
-Inkwell was created by [Pragyaan Gaur](https://github.com/pragyaangaur/inkwell). The Paperwhite 4 port is by Pietro Boccaletto.
+Inkwell was created by [Pragyaan Gaur](https://github.com/pragyaangaur/inkwell). The Paperwhite 4 port is by Pietro Boccaletto. [jellydn](https://github.com/jellydn) contributed and tested the new reading features, E Ink improvements and automated builds on PW4.
 
 Inkwell stands on a lot of other people's work: [Alpine Linux](https://alpinelinux.org), [llama.cpp](https://github.com/ggml-org/llama.cpp), [SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) from Hugging Face (Q4_0 files by [bartowski](https://huggingface.co/bartowski)), [doomgeneric](https://github.com/ozkl/doomgeneric), id Software's Doom and its shareware episode, [stb_truetype](https://github.com/nothings/stb), Mark Adler's puff from [zlib](https://zlib.net), the Inter, Cormorant Garamond, Caveat and JetBrains Mono typefaces, the chess symbols from DejaVu Sans, and the Kindle jailbreak community at [kindlemodding.org](https://kindlemodding.org). The jailbreak itself comes from that community, and Inkwell only starts where it ends.
 
