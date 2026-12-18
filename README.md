@@ -27,6 +27,7 @@ These clips are from a real Kindle Paperwhite 3. Some are sped up, and each capt
 - **Comics.** Books also opens CBZ and CBT comics. They open in a Panels view: each page is shown whole, then panel by panel, each zoomed to fill the screen, in reading order. Inkwell finds the panels itself from the gutters between them, white or black. **Whole page** in the menu turns it off for that comic, and greys are dithered so shading doesn't come out in bands.
 - **Dashboard** is a page to leave on: a clock, the weather now and for the next days, your calendars, and lines and buttons from a small server on your computer, such as its load or a button that locks its screen. While it is open the Kindle doesn't go to sleep by itself, so it keeps itself up to date. It can also be the sleep screen. [The Dashboard](#the-dashboard) explains how to set it up.
 - **arXiv** fetches a paper by its number, such as `1706.03762`, and shows its title, authors and abstract. **Save offline** downloads the PDF to the `arxiv` folder and opens it in Books, and saved papers stay listed for reading without Wi-Fi.
+- **Library** browses the OPDS catalogue of a library server on your network, such as [BookOrbit](https://bookorbit.app), Calibre-Web or Kavita. It opens the catalogue's shelves, searches it when the server offers a search, and **Download and read** saves a book to the `documents` folder and opens it in Books. [The Library](#the-library) explains how to set it up.
 - **Doom** is the original shareware episode. The game is drawn into the top of the screen, dithered to black and white so each frame can use the fastest refresh, and played with an on-screen d-pad, Fire and Use buttons.
 - **Minecraft** is rd-132211, the first version of Minecraft from 2009, through [rdgeneric](https://github.com/pragyaangaur/can-it-run-minecraft). You can walk, dig and place blocks.
 - **TriKing** is a falling-block game where every piece has three cells. You tap the board to rotate, drag to move and flick down to drop.
@@ -111,6 +112,12 @@ The Dashboard reads its settings from `linux/dashboard.conf` on the Kindle's dri
 - **Sleep screen.** `sleep_screen = yes` shows the Dashboard instead of the night sky while the Kindle sleeps, as it was last fetched, with the weekday in place of the clock.
 
 Everything is fetched again every `refresh_minutes` (15 by default) while the Kindle is awake, and tapping the line at the bottom fetches it now. The Kindle needs Wi-Fi for all of it. Leaving the Dashboard open keeps the Kindle from suspending, which uses noticeably more battery than sleeping, so keep it on the charger if it stays up for days.
+
+## The Library
+
+The Library reads its settings from `linux/library.conf` on the Kindle's drive. Copy `linux/library.conf.example` from the release to `library.conf` and set `url =` to the address of your server's OPDS catalogue, such as `http://192.168.1.10:8765/api/v1/opds` for BookOrbit or `http://192.168.1.10:8083/opds` for Calibre-Web. Servers that ask for a login also need `user =` and `pass =`. BookOrbit wants an OPDS user from its settings, not your web login. The login travels unencrypted over `http://`, so keep it to a network you trust.
+
+Books are saved under their title with the ending for their format, preferring EPUB, then PDF, MOBI, FB2, CBZ and text. A book already in `documents` says "on device" and opens without Wi-Fi. Over SSH, `library --check` prints the start of the catalogue and `library --check "some words"` a search of it, without touching the screen. Reading progress stays on the Kindle and is not sent back to the server.
 
 ## Going back to the normal Kindle
 
