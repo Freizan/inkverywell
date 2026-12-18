@@ -90,6 +90,10 @@ static void wait_for_power(void) {
 }
 
 static void sleep_now(void) {
+    /* Upright while asleep: the Dashboard draws its sleep screen straight
+     * onto the panel, which a turned refresh would cover. */
+    int turned = screen_turned;
+    screen_turn(UPRIGHT);
     snapshot page = snap(0, 0, W, H);
     int awake = stay_awake();
     if (!draw_dashboard_sleep()) draw_night();
@@ -116,6 +120,7 @@ static void sleep_now(void) {
     refresh_all();
     input_drain();
     idle_touch();
+    screen_turn(turned);
 }
 
 __attribute__((constructor)) static void sleep_install(void) { idle_hook = sleep_now; }

@@ -108,6 +108,63 @@ static int fb_open(void) {
     return 0;
 }
 
+/* ---- turning the screen ---------------------------------------------------- */
+
+/* For a Kindle held sideways (Books' Orientation). Once screen_turn() has
+ * turned the screen, fb, W, H and PITCH are a canvas (turned_fb) with the
+ * width and height swapped, so the app draws as usual. refresh() copies
+ * what it refreshes onto the panel a quarter turn round, and touches are
+ * turned into the canvas. TURNED_RIGHT is a Kindle turned clockwise: the
+ * panel's left edge is the top of the canvas. The panel's own rotation
+ * stays as fb_open set it. The Dashboard turns its page its own way. */
+enum { UPRIGHT, TURNED_RIGHT, TURNED_LEFT };
+static int screen_turned;
+static unsigned char *panel_fb, *turned_fb;
+static int panel_pitch;
+static int panel_w(void) { return screen_turned ? H : W; }
+static int panel_h(void) { return screen_turned ? W : H; }
+
+/* Where panel pixel (x, y) is in the canvas. */
+static void panel_to_canvas(int *x, int *y) {
+    int px = *x, py = *y;
+    if (screen_turned == TURNED_RIGHT) { *x = panel_h() - 1 - py; *y = px; }
+    if (screen_turned == TURNED_LEFT) { *x = py; *y = panel_w() - 1 - px; }
+}
+
+/* Where canvas pixel (x, y) is on the panel. */
+static void canvas_to_panel(int *x, int *y) {
+    int cx = *x, cy = *y;
+    if (screen_turned == TURNED_RIGHT) { *x = cy; *y = panel_h() - 1 - cx; }
+    if (screen_turned == TURNED_LEFT) { *x = panel_w() - 1 - cy; *y = cx; }
+}
+
+/* Turns the screen. The canvas keeps what was drawn in it before, so the
+ * app draws the whole screen again after turning. */
+static void screen_turn(int turn) {
+    int pw = panel_w(), ph = panel_h();
+    if (!screen_turned) { panel_fb = fb; panel_pitch = PITCH; }
+    if (turn != UPRIGHT && !turned_fb) {
+        turned_fb = malloc((size_t)pw * ph);
+        if (turned_fb) memset(turned_fb, WHITE, (size_t)pw * ph);
+        else turn = UPRIGHT;
+    }
+    screen_turned = turn;
+    fb = turn ? turned_fb : panel_fb;
+    W = turn ? ph : pw;
+    H = turn ? pw : ph;
+    PITCH = turn ? W : panel_pitch;
+}
+
+/* Copies a rectangle of the panel from the canvas. */
+static void canvas_copy(int x, int y, int w, int h) {
+    for (int py = y; py < y + h; py++)
+        for (int px = x; px < x + w; px++) {
+            int cx = px, cy = py;
+            panel_to_canvas(&cx, &cy);
+            panel_fb[py * panel_pitch + px] = turned_fb[cy * PITCH + cx];
+        }
+}
+
 /* The app's name, for the log (own.log collects every app's stderr). */
 static const char *app_name(void) {
     static char name[32];
@@ -243,11 +300,20 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     if (x + w > W) w = W - x;
     if (y + h > H) h = H - y;
     if (w <= 0 || h <= 0) return;
+    if (screen_turned) { /* from here on, the rectangle is on the panel */
+        int x1 = x + w - 1, y1 = y + h - 1;
+        canvas_to_panel(&x, &y);
+        canvas_to_panel(&x1, &y1);
+        if (x1 < x) { int t = x; x = x1; x1 = t; }
+        if (y1 < y) { int t = y; y = y1; y1 = t; }
+        w = x1 - x + 1;
+        h = y1 - y + 1;
+    }
     int big = w * h >= W * H / 2, first = first_page_pending && big;
     if (first) first_page_pending = 0;
     if (!full && !first) pages_since_flash += (float)w * h / (W * H);
     if (full || first || (big && (wf == WF_GC16 || wf == WF_GL16) && pages_since_flash >= flash_every())) {
-        if (!full) { x = y = 0; w = W; h = H; wf = WF_GC16; full = 1; }
+        if (!full) { x = y = 0; w = panel_w(); h = panel_h(); wf = WF_GC16; full = 1; }
         pages_since_flash = 0;
     }
     /* The waits below fix updates the PW4's driver dropped. The PW3 has never
@@ -257,11 +323,12 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     /* a big update straight after another (a press, a toast) waits for it,
      * so the two can't collide; 1 s covers the slowest waveform */
     if (big && board_pw4() && last_mk && mono_ms() - last_mk_ms < 1000) wait_last_update();
+    if (screen_turned) canvas_copy(x, y, w, h); /* after the wait, for the same reason */
     unsigned mk = send_update(x, y, w, h, wf, full);
     if (mk) { last_mk = mk; last_mk_ms = mono_ms(); }
     if (!mk) {
         /* refused even after retrying: one last try as a plain full update */
-        if (verify) send_update(0, 0, W, H, WF_GC16, 1);
+        if (verify) send_update(0, 0, panel_w(), panel_h(), WF_GC16, 1);
         return;
     }
     if (wait || verify) {
@@ -269,7 +336,7 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
         last_mk = 0; /* waited for below, so nothing is left in flight */
         if (ioctl(fbfd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, m) < 0 && errno == ETIMEDOUT) {
             fprintf(stderr, "%s: screen update %u never finished%s\n", app_name(), mk, verify ? ", redrawing with a flash" : "");
-            if (verify) send_update(0, 0, W, H, WF_GC16, 1);
+            if (verify) send_update(0, 0, panel_w(), panel_h(), WF_GC16, 1);
         }
     }
 }
@@ -544,6 +611,9 @@ static void idle_check(void) {
 
 static void evq_push(event e) {
     last_input = time(0);
+    /* t_x and t_y follow the finger on the panel; apps get canvas points */
+    panel_to_canvas(&e.x, &e.y);
+    panel_to_canvas(&e.ux, &e.uy);
     if (coalesce_moves && e.type == EV_MOVE && evq_head != evq_tail) {
         int previous = (evq_tail + EVQ - 1) % EVQ;
         if (evq[previous].type == EV_MOVE) { evq[previous] = e; return; }
@@ -592,8 +662,8 @@ static void input_events(int quiet) {
         for (int i = 0; i < n / (long)sizeof *ev; i++) {
             struct input_event *e = &ev[i];
             if (e->type == EV_ABS) {
-                if (e->code == ABS_MT_POSITION_X) t_x = (e->value - tx0) * (W - 1) / (tx1 - tx0 ? tx1 - tx0 : 1), t_moved = 1;
-                else if (e->code == ABS_MT_POSITION_Y) t_y = (e->value - ty0) * (H - 1) / (ty1 - ty0 ? ty1 - ty0 : 1), t_moved = 1;
+                if (e->code == ABS_MT_POSITION_X) t_x = (e->value - tx0) * (panel_w() - 1) / (tx1 - tx0 ? tx1 - tx0 : 1), t_moved = 1;
+                else if (e->code == ABS_MT_POSITION_Y) t_y = (e->value - ty0) * (panel_h() - 1) / (ty1 - ty0 ? ty1 - ty0 : 1), t_moved = 1;
                 else if (e->code == ABS_MT_TRACKING_ID) {
                     /* The kernel drops coordinates that didn't change, so a finger
                      * landing where the last one lifted sends none. Count the

@@ -10,10 +10,12 @@
  * display settings) and the page number to flash the screen. The power
  * button puts the Kindle to sleep and wakes on the same page.
  * Aa sets the font size, font, line spacing and margins of books that
- * reflow, the weight of the text (all but comics) and how often the
- * screen flashes. Font families in fonts on the Kindle's drive (TTF or
- * OTF, a folder per family as the stock reader keeps them, or loose files
- * named like Literata-BoldItalic.ttf) join the fonts to pick.
+ * reflow, the weight of the text (all but comics), how often the screen
+ * flashes, and the book's orientation: upright, or sideways for a Kindle
+ * turned to the right or left, which lays the book out on the wide screen.
+ * Font families in fonts on the Kindle's drive (TTF or OTF, a folder per
+ * family as the stock reader keeps them, or loose files named like
+ * Literata-BoldItalic.ttf) join the fonts to pick.
  * Usage: books           the library of /mnt/us/documents
  *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
 #include "ui.h"
@@ -36,6 +38,9 @@
 
 static const int EMS[] = {20, 24, 27, 30, 34, 38, 44, 52};
 #define NEMS (int)(sizeof EMS / sizeof *EMS)
+/* Orientation, for each book, in the order of eink.h's UPRIGHT,
+ * TURNED_RIGHT and TURNED_LEFT. */
+static const char *const TURNS[] = {"Upright", "Turned right", "Turned left"};
 
 /* ---- the render helper ----------------------------------------------------------- */
 
@@ -260,6 +265,7 @@ static void blit_fit(const image *im, int sx, int sy, int w, int h) {
 typedef struct {
     char path[512], title[200], author[120];
     int pages, reflow, page, em, mode, part, nparts, comic; /* mode: 0 whole page, 1 columns, 2 panels */
+    int turn; /* UPRIGHT, TURNED_RIGHT or TURNED_LEFT, from eink.h */
     int marks[100], nmarks;
     long opened;
 } book;
@@ -278,13 +284,14 @@ static void save_state(void) {
     state_path(bk.path, p, sizeof p);
     FILE *f = save_begin(p);
     if (!f) return;
-    fprintf(f, "path %s\ntitle %s\npage %d\npages %d\nem %d\nmode %d\nopened %ld\n", bk.path, bk.title, bk.page, bk.pages,
-            bk.em, bk.mode, bk.opened);
+    fprintf(f, "path %s\ntitle %s\npage %d\npages %d\nem %d\nmode %d\nturn %d\nopened %ld\n", bk.path, bk.title, bk.page,
+            bk.pages, bk.em, bk.mode, bk.turn, bk.opened);
     for (int i = 0; i < bk.nmarks; i++) fprintf(f, "mark %d\n", bk.marks[i]);
     save_end(f, p, 0);
 }
 
-/* Fills in what was saved for a document: page, size, view, bookmarks. */
+/* Fills in what was saved for a document: page, size, view, orientation,
+ * bookmarks. */
 static void load_state(const char *doc, book *b) {
     char p[600], line[700];
     state_path(doc, p, sizeof p);
@@ -300,6 +307,7 @@ static void load_state(const char *doc, book *b) {
         else if (!strcmp(line, "pages")) b->pages = atoi(v);
         else if (!strcmp(line, "em")) b->em = atoi(v);
         else if (!strcmp(line, "mode")) b->mode = atoi(v);
+        else if (!strcmp(line, "turn")) { int t = atoi(v); if (t >= 0 && t < COUNT(TURNS)) b->turn = t; }
         else if (!strcmp(line, "opened")) b->opened = atol(v);
         else if (!strcmp(line, "mark") && b->nmarks < 100) b->marks[b->nmarks++] = atoi(v);
     }
@@ -719,7 +727,11 @@ static int open_book(const char *path) {
     bk.comic = dot && (!strcasecmp(dot, ".cbz") || !strcasecmp(dot, ".cbt"));
     if (bk.comic && !bk.opened) bk.mode = 2; /* a new comic opens in Panels */
     int saved_pages = bk.pages;
-    if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", path, W, VIEW_H, bk.em, style_file())) return -1;
+    screen_turn(bk.turn); /* before the layout, which takes W and VIEW_H */
+    if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", path, W, VIEW_H, bk.em, style_file())) {
+        screen_turn(UPRIGHT);
+        return -1;
+    }
     bk.pages = field_int(r, 1);
     bk.reflow = field_int(r, 2);
     char title[200], author[120];
@@ -775,6 +787,7 @@ static void setting_text(const setting *s, int em, char *out, int n) {
     else if (s->value == &style.spacing) snprintf(out, n, "%s", SPACINGS[v]);
     else if (s->value == &style.margins) snprintf(out, n, "%s", MARGINS[v].name);
     else if (s->value == &style.weight) snprintf(out, n, "%s", WEIGHTS[v].name);
+    else if (s->value == &bk.turn) snprintf(out, n, "%s", TURNS[v]);
     else if (s->value == &style.flash) {
         int saved = flash_pages, every;
         flash_pages = FLASHES[v];
@@ -787,10 +800,12 @@ static void setting_text(const setting *s, int em, char *out, int n) {
 }
 
 /* One row per setting, with < and > to step through its choices. The
- * book is laid out again once, on Back, if its text changed. */
+ * book is laid out again once, on Back, if its text or orientation
+ * changed. */
 static void text_settings(void) {
     int em = em_index(), was_em = em, was_font = style.font, was_spacing = style.spacing, was_margins = style.margins;
-    setting rows[6];
+    int was_turn = bk.turn;
+    setting rows[7];
     int nr = 0;
     if (bk.reflow) {
         rows[nr++] = (setting){"Font size", &em, NEMS};
@@ -800,7 +815,8 @@ static void text_settings(void) {
     }
     if (!bk.comic) rows[nr++] = (setting){"Weight", &style.weight, COUNT(WEIGHTS)};
     rows[nr++] = (setting){"Page flash", &style.flash, COUNT(FLASHES)};
-    rect less[6], more[6];
+    rows[nr++] = (setting){"Orientation", &bk.turn, COUNT(TURNS)};
+    rect less[7], more[7];
     for (int i = 0; i < nr; i++) {
         int y = LIST_Y + i * ROW_H;
         less[i] = (rect){W - MARGIN - 230, y + 12, 100, 90};
@@ -850,11 +866,18 @@ done:
     flash_pages = FLASHES[style.flash];
     settings_save();
     int restyle = style.font != was_font || style.spacing != was_spacing || style.margins != was_margins;
-    if (bk.reflow && (restyle || em != was_em)) {
+    int turned = bk.turn != was_turn;
+    if (turned) {
+        screen_turn(bk.turn);
+        screen_taken_back(); /* every pixel moves, so the next page flashes */
+        bk.part = 0;
+        pg_page = -1; /* a PDF page is fitted to the screen again */
+    }
+    if (bk.reflow && (restyle || em != was_em || turned)) {
         toast("Laying out the book...");
         relayout(EMS[em], restyle);
-        save_state();
     }
+    save_state();
 }
 
 static void go(int page, int part) {
@@ -1027,6 +1050,7 @@ static void library(void) {
         toast("Opening...");
         if (open_book(lib[k].path)) { toast("This file could not be opened."); sleep(2); continue; }
         read_book();
+        screen_turn(UPRIGHT);
     }
 }
 
