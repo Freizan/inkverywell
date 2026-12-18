@@ -61,12 +61,12 @@ You need a **Kindle Paperwhite 3** (the 7th generation, from 2015) or a **Kindle
 | Device | Recommended release | Hardware coverage |
 | --- | --- | --- |
 | Paperwhite 3 (7th gen, 5.16.2.1.1) | [v1.4.0 common](https://github.com/pragyaangaur/inkwell/releases/tag/v1.4.0) or [v1.2.0](https://github.com/pragyaangaur/inkwell/releases/tag/v1.2.0) | v1.2.0 booted and tested from scratch; v1.4.0 hardware testing pending |
-| Paperwhite 4 (10th gen, 5.18.1) | [v1.5.0 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.5.0) or v1.4.0 common | Contributor-tested app changes; final release image boot testing pending |
+| Paperwhite 4 (10th gen, 5.18.1) | [v1.5.1 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.5.1) or v1.4.0 common | Contributor-tested app changes; final release image boot testing pending |
 | Paperwhite 2 (6th gen) | Unsupported | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5) |
 | Kindle Basic 4 (KT4) | Unsupported | [Display support request #7](https://github.com/pragyaangaur/inkwell/issues/7) |
 | Paperwhite 5 (11th gen) | Unsupported | [Framebuffer and stock recovery report #10](https://github.com/pragyaangaur/inkwell/issues/10) |
 
-v1.4.0 adds custom typography, dictionaries, highlights and notes on the existing PW3/PW4 display paths. v1.5.0 adds landscape reading and the revised E Ink refresh and typing policy for the PW4. [Wi-Fi recovery after suspend on PW4](https://github.com/pragyaangaur/inkwell/issues/23) is still being investigated. Hardware reports with the model, firmware, release version and the result of returning to the stock UI are welcome.
+v1.4.0 adds custom typography, dictionaries, highlights and notes on the existing PW3/PW4 display paths. v1.5.0 adds landscape reading and the revised E Ink refresh and typing policy for the PW4. v1.5.1 includes [the PW4 Wi-Fi suspend/resume fix](https://github.com/pragyaangaur/inkwell/pull/24), which the contributor tested on firmware 5.18.1; testing the final release image is still pending. Hardware reports with the model, firmware, release version and the result of returning to the stock UI are welcome.
 
 1. Download the `Inkwell` zip file from the release for your device in the table above and unzip it. It contains two folders, `linux` and `documents`.
 2. Connect the Kindle to your computer with a USB cable, so it shows up as a drive.

@@ -88,7 +88,7 @@ jobs:
               ;;
             pw4)
               TITLE="Inkwell $V — Paperwhite 4"
-              printf '%s\n\n' 'Paperwhite 4 edition only. Includes the common reading features, landscape reading, improved refresh scheduling and typing, and configurable full flashes. Contributors exercised these features on PW4 firmware 5.18.1; the final image has not been boot-tested. Wi-Fi recovery after suspend remains an open issue (#23).' > /tmp/inkwell-notes.md
+              printf '%s\n\n' 'Paperwhite 4 edition only. Includes the common reading features, landscape reading, improved refresh scheduling and typing, and configurable full flashes. Contributors exercised these features on PW4 firmware 5.18.1; the final image has not been boot-tested. Includes the PW4 Wi-Fi suspend/resume fix from #24 (reported fixed on firmware 5.18.1). The final integration and image still need physical testing.' > /tmp/inkwell-notes.md
               LATEST=--latest=false
               ;;
             *) exit 1 ;;
