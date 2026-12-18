@@ -38,6 +38,7 @@ These clips are from a real Kindle Paperwhite 3. Some are sped up, and each capt
 - **Sketch** is a drawing pad that saves pictures to the `sketches` folder.
 - **Wi-Fi** scans for networks and joins them with the on-screen keyboard.
 - **SSH** lets another computer on the same Wi-Fi log in to the Kindle. It shows the address and port to connect to, sets a password, and can keep SSH working while the Kindle sleeps. [SSH over Wi-Fi](#ssh-over-wi-fi) has the details.
+- **Files** starts a small web server on the Kindle so a phone or computer on the same Wi-Fi can upload books and other files, browse the `documents` and `notes` folders, and make or rename folders. It shows the address, a scannable QR code and a 6-digit PIN, and stops on its own after ten minutes without a request or when you leave the screen. [Files over Wi-Fi](#files-over-wi-fi) explains it.
 - **Settings** restarts or powers off the Kindle, opens the normal Kindle UI once, draws the battery over the last day, and shows memory and storage.
 
 The home screen also has a clock, the date, the battery and a frontlight slider. To move an app, drag it onto another place. The Kindle sleeps after 15 minutes without a touch in any app, or when you press the power button on the home screen or in Books, and it shows a night sky while it sleeps. When it wakes, the app is just as you left it. With Wi-Fi on, the clock sets itself from the network.
@@ -111,6 +112,24 @@ The Dashboard reads its settings from `linux/dashboard.conf` on the Kindle's dri
 - **Sleep screen.** `sleep_screen = yes` shows the Dashboard instead of the night sky while the Kindle sleeps, as it was last fetched, with the weekday in place of the clock.
 
 Everything is fetched again every `refresh_minutes` (15 by default) while the Kindle is awake, and tapping the line at the bottom fetches it now. The Kindle needs Wi-Fi for all of it. Leaving the Dashboard open keeps the Kindle from suspending, which uses noticeably more battery than sleeping, so keep it on the charger if it stays up for days.
+
+## Files over Wi-Fi
+
+The **Files** app turns the Kindle into a small local web server for moving files over your Wi-Fi. It is off until you tap **Start** on the Kindle screen.
+
+1. Join a Wi-Fi network in the Wi-Fi app, then open **Files** and tap **Start**.
+2. On the Kindle screen, read the address (for example `http://192.168.1.42:8080`) or scan the QR code with a phone camera. Open the page in a browser on a phone or computer on the same network.
+3. Enter the 6-digit PIN shown on the Kindle, then upload or manage files.
+
+The page works without any internet connection or CDN: all HTML, CSS and JavaScript come from the Kindle itself. Drag and drop files or choose several at once, pick a folder, make a folder, rename items and delete files or folders (with a confirmation). The page shows free space on the Kindle and how many Books formats are in `documents`. **Change PIN** picks another 6-digit PIN, and **PIN on** / **PIN off** turns the requirement on or off. The PIN is saved in `linux/fileserver.pin`; the default PIN is generated on first start.
+
+**Formats.** Any file can be uploaded, renamed and deleted. Books reads `.pdf`, `.epub`, `.txt`, `.mobi`, `.fb2`, `.cbz`, `.cbt` and `.xps`, and the web page marks those with a **Books** badge and refreshes the library count after each change. Files are only ever written inside the shared folders, which default to `documents` and `notes`. Symbolic links are not listed or followed, and names with slashes, hidden dot-names, control characters or Windows-forbidden characters are refused.
+
+**Wi-Fi, firewalls and client isolation.** The phone or computer and the Kindle must be on the same local network. On guest Wi-Fi, hotel networks and some routers, *client isolation* or *AP isolation* prevents devices from talking to each other, so either join the normal network or turn that setting off. A VPN on the phone or computer can also hide the local network; split-tunnelling or disconnecting the VPN usually fixes it. The phone or computer connects out to TCP port 8080 on the Kindle, so a firewall or router rule that blocks local device-to-device traffic, or blocks that port, will stop the page loading. The server has no cloud service, port forwarding or internet exposure: keep it on a trusted home network. The page uses plain HTTP, so the PIN keeps strangers out but does not encrypt the files in transit.
+
+**Limits and configuration.** By default one request takes up to 32 files and each file up to 2048 MB (2 GB); the free space shown on the page is checked before committing, and the Kindle's FAT32 drive itself caps a file at 4 GB. Uploads stream into a hidden `.inkwell-part-*` file in the destination folder and are renamed into place when complete; failed or interrupted uploads are cleaned up. A name that already exists gets a suffix such as `book (2).epub` unless **Overwrite** is ticked. Copy `kindle/linux/fileserver.conf.example` to `linux/fileserver.conf` on the Kindle's drive to change `port`, `bind`, `idle_seconds` (or `idle_minutes`), `max_upload_mb` (up to 4096), `max_files` (up to 64), `pin_required` or the shared folders with `root.<name>`. A root must be inside `/mnt/us` and outside `/mnt/us/linux`; `/mnt/us` itself cannot be shared. Restart the server after editing the file.
+
+**Stopping.** The server shuts down after the inactivity time (600 seconds by default) with no valid HTTP request, and stops right away when you tap the back arrow, press the power button on the Files screen, or the Kindle shuts down. While the server is running the Files screen does not go to sleep on its own, so leave the screen when you are finished. In the terminal, `fileserver status`, `fileserver stop`, `fileserver url`, `fileserver qr` and `fileserver pin` inspect or control it, and `fileserver status` never resets the inactivity timer.
 
 ## Going back to the normal Kindle
 
