@@ -1,0 +1,94 @@
+/* lookup.h: the dictionary card in Books. It lies over the top or the
+ * bottom of the page and shows the word, the dictionary and the entry.
+ * More shows the rest of a long entry and then the next dictionary's,
+ * Look up asks for a word to type, and a tap beside the card closes it.
+ * Needs ui.h and stardict.h. */
+#ifndef LOOKUP_H
+#define LOOKUP_H
+
+#define CARD_PX 30
+#define CARD_LINE_H 42
+#define CARD_LINES_MAX 800
+enum { CARD_CLOSED, CARD_TYPE };
+
+typedef struct { const char *start; int len; } card_line;
+static card_line card_lines[CARD_LINES_MAX];
+static int card_nlines;
+
+static void card_add_line(const char *line, int n, void *ctx) {
+    (void)ctx;
+    if (card_nlines < CARD_LINES_MAX) card_lines[card_nlines++] = (card_line){line, n};
+}
+
+/* Shows the entries for word in a card at the top or bottom of the page,
+ * which is view_h high, and waits. whole refreshes the whole screen with
+ * the card, for when the page under it is not on the screen yet. Returns
+ * CARD_TYPE when Look up is tapped, CARD_CLOSED when the card is closed;
+ * the caller draws the page again. */
+static int lookup_card(const char *word, int at_top, int view_h, int whole) {
+    definition defs[DICT_MAX];
+    char title[WORD_MAX * 2], line[400];
+    int ndefs = dict_lookup(word, defs, DICT_MAX), shown = 0, top = 0;
+    int h = view_h * 45 / 100, x = 24, w = W - 48, y = at_top ? 24 : view_h - h - 24;
+    const rect card = {x, y, w + 8, h + 10}; /* with its shadow */
+    const rect type_b = {x + 30, y + h - 110, 240, 84}, more_b = {x + w - 270, y + h - 110, 240, 84};
+    int body_y = y + 124, per = (type_b.y - 12 - body_y) / CARD_LINE_H, more = 0;
+    const char *none = dicts_load() ? "This word is not in your dictionaries."
+                                    : "No dictionaries yet. Copy a StarDict dictionary (its .ifo, .idx and .dict or .dict.dz "
+                                      "files) into a dictionaries folder in documents.";
+    for (int layout = 1;; ) {
+        if (layout) {
+            card_nlines = 0;
+            text_wrap(&f_ui, CARD_PX, ndefs ? defs[shown].text : none, w - 72, card_add_line, 0);
+            layout = 0;
+        }
+        more = top + per < card_nlines || ndefs > 1;
+        rrect_fill(x + 8, y + 10, w, h, 28, 0x80);
+        rrect_fill(x, y, w, h, 28, WHITE);
+        rrect_line(x + 2, y + 2, w - 4, h - 4, 26, 4, BLACK);
+        const char *dict = ndefs ? defs[shown].dict : "";
+        int dict_w = dict[0] ? text_width(&f_ui, 26, dict) + 30 : 0;
+        if (dict_w > w / 2) dict_w = w / 2;
+        if (ndefs) snprintf(line, sizeof line, "%s", defs[shown].head);
+        else dict_clean_word(word, line, sizeof line);
+        text_fit(&f_ui_bold, 44, line, w - 72 - dict_w, title, sizeof title);
+        text(&f_ui_bold, 44, x + 36, y + 34, title, BLACK);
+        text_fit(&f_ui, 26, dict, dict_w - 30, line, sizeof line);
+        text_right(&f_ui, 26, x + w - 36, y + 48, line, 0x50);
+        fill(x + 36, y + 104, w - 72, 2, 0xB0);
+        for (int i = 0; i < per && top + i < card_nlines; i++) {
+            snprintf(line, sizeof line, "%.*s", card_lines[top + i].len, card_lines[top + i].start);
+            text(&f_ui, CARD_PX, x + 36, body_y + i * CARD_LINE_H, line, BLACK);
+        }
+        pill(type_b, "Look up", 0);
+        if (more) pill(more_b, "More", 0);
+        if (whole) refresh(0, 0, W, H, WF_GC16, 0, 0);
+        else refresh(card.x, card.y, card.w, card.h, WF_GC16, 0, 0);
+        whole = 0;
+        for (int redraw = 0; !redraw;) {
+            event e = input_wait(-1);
+            if (e.type == EV_POWER) { sleep_now(); continue; }
+            if (e.type == EV_DOWN) {
+                if (hit(type_b, e.x, e.y)) press_on(type_b);
+                else if (more && hit(more_b, e.x, e.y)) press_on(more_b);
+                continue;
+            }
+            if (e.type != EV_TAP) continue;
+            if (hit(type_b, e.x, e.y) || !hit(card, e.x, e.y)) {
+                press_forget();
+                definitions_free(defs, ndefs);
+                return hit(type_b, e.x, e.y) ? CARD_TYPE : CARD_CLOSED;
+            }
+            if (more && hit(more_b, e.x, e.y)) {
+                press_forget();
+                if (top + per < card_nlines) top += per;
+                else { shown = (shown + 1) % (ndefs ? ndefs : 1); top = 0; layout = 1; }
+                redraw = 1;
+            } else {
+                press_off();
+            }
+        }
+    }
+}
+
+#endif

@@ -6,6 +6,8 @@
 //   bounds <page>              ok <w> <h>        (in points)
 //   render <page> <scale> <out.pgm>  ok <w> <h>  (grey, white background)
 //   text <page>                ok <the first words on the page>
+//   words <page>               w <line> <x0> <y0> <x1> <y1> <word> per word, then ok
+//                              (boxes in points; line counts the page's lines from 0)
 //   outline                    o <depth> <page> <title> per entry, then ok
 // Anything that fails answers err and a message.
 // The css file holds the reader's style (font, spacing, margins), added to
@@ -18,6 +20,27 @@ var doc = null;
 
 function clean(s) { return String(s || "").replace(/[\t\r\n]+/g, " ").replace(/^\s+|\s+$/g, ""); }
 function out(a) { print(a.join("\t")); }
+
+// The words of a page, split at white space, each with the box round its
+// characters. Books picks the word under a finger from these.
+function words(page) {
+    var line = -1, word = "", box = null, count = 0;
+    function flush() {
+        if (word && count++ < 1500) out(["w", line, box[0].toFixed(1), box[1].toFixed(1), box[2].toFixed(1), box[3].toFixed(1), word]);
+        word = "";
+        box = null;
+    }
+    page.toStructuredText().walk({
+        beginLine: function () { flush(); line++; },
+        onChar: function (c, origin, font, size, q) {
+            if (/\s/.test(c)) { flush(); return; }
+            var x0 = Math.min(q[0], q[4]), y0 = Math.min(q[1], q[3]), x1 = Math.max(q[2], q[6]), y1 = Math.max(q[5], q[7]);
+            word += c;
+            box = box ? [Math.min(box[0], x0), Math.min(box[1], y0), Math.max(box[2], x1), Math.max(box[3], y1)] : [x0, y0, x1, y1];
+        },
+        endLine: flush
+    });
+}
 
 function walk(items, depth, list) {
     for (var i = 0; i < items.length; i++) {
@@ -56,6 +79,9 @@ for (;;) {
         } else if (f[0] === "text") {
             var t = clean(doc.loadPage(+f[1]).toStructuredText().asText());
             out(["ok", t.substring(0, 160)]);
+        } else if (f[0] === "words") {
+            words(doc.loadPage(+f[1]));
+            out(["ok"]);
         } else if (f[0] === "outline") {
             var list = [], o = doc.loadOutline();
             if (o) walk(o, 0, list);

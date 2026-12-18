@@ -16,6 +16,9 @@
  * Font families in fonts on the Kindle's drive (TTF or OTF, a folder per
  * family as the stock reader keeps them, or loose files named like
  * Literata-BoldItalic.ttf) join the fonts to pick.
+ * Hold a word for half a second to look it up in the StarDict dictionaries
+ * in documents/dictionaries (see stardict.h); the magnifier in the menu
+ * looks up a typed word.
  * Usage: books           the library of /mnt/us/documents
  *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
 #include "ui.h"
@@ -35,6 +38,11 @@
 #define VIEW_H (H - FOOT)
 
 #include "readerstyle.h"
+#include "wordsel.h"
+#include "stardict.h"
+#include "lookup.h"
+
+#define HOLD_MS 500 /* how long a finger rests on a word to look it up */
 
 static const int EMS[] = {20, 24, 27, 30, 34, 38, 44, 52};
 #define NEMS (int)(sizeof EMS / sizeof *EMS)
@@ -334,6 +342,9 @@ static int marked(int page) {
  * that each part of the page uses. */
 static image pg;
 static int pg_page = -1, pg_mode = -1, pg_em = -1;
+/* pg's pixels per point, and where its pixel (0, 0) is on the screen */
+static float pg_scale = 1;
+static int pg_x, pg_y;
 typedef struct { int x, y, w, h; } region;
 static region parts[24];
 
@@ -470,6 +481,7 @@ static int prepare(void) {
     if (pg_page == bk.page && pg_mode == bk.mode && pg_em == bk.em) return 0;
     if (bk.reflow) {
         if (!ask(r, sizeof r, "render\t%d\t1\t%s", bk.page, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+        pg_scale = 1;
         bk.nparts = 1;
         parts[0] = (region){0, 0, pg.w, pg.h};
     } else {
@@ -497,6 +509,7 @@ static int prepare(void) {
             float S = fminf(smax, fminf(3 * s0, sqrtf(20e6f / (pw * ph))));
             if (S < s0) S = s0;
             if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, S, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+            pg_scale = S;
             parts[0] = (region){(int)(x0 * S), (int)(y0 * S), (int)(bw * S), (int)(bh * S)};
             for (int i = 0; i < np; i++)
                 parts[i + 1] = (region){(int)(fp[i][0] * S), (int)(fp[i][1] * S), (int)((fp[i][2] - fp[i][0]) * S), (int)((fp[i][3] - fp[i][1]) * S)};
@@ -504,6 +517,7 @@ static int prepare(void) {
         } else if (bk.mode == 0 || bk.mode == 2) {
             float s = fminf(W / bw, VIEW_H / bh) * 0.99f;
             if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, s, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+            pg_scale = s;
             bk.nparts = 1;
             parts[0] = (region){(int)(x0 * s), (int)(y0 * s), (int)(bw * s), (int)(bh * s)};
         } else {
@@ -515,6 +529,7 @@ static int prepare(void) {
             for (int c = 0; c < ncol; c++) widest = fmaxf(widest, cx[c + 1] - cx[c]);
             float s = (W - 16) / widest;
             if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, s, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+            pg_scale = s;
             int view = VIEW_H, overlap = 60, n = 0, colh = (int)(bh * s);
             for (int c = 0; c < ncol && n < 24; c++) {
                 int px0 = (int)(cx[c] * s), pw2 = (int)((cx[c + 1] - cx[c]) * s);
@@ -567,6 +582,8 @@ static void draw_page(void) {
             int dx = (W - p.w) / 2, dy = bk.reflow ? 0 : (VIEW_H - p.h) / 2;
             if (!bk.reflow && bk.mode == 1) dy = 0;
             blit(&pg, p.x, p.y, p.w, p.h, dx, dy);
+            pg_x = dx - p.x;
+            pg_y = dy - p.y;
         }
         blit_dither = 0;
     }
@@ -672,7 +689,7 @@ static int show_marks(void) {
 /* ---- the menu --------------------------------------------------------------------- */
 
 #define MENU_Y (H - 330)
-static rect m_mark, m_text, m_slider, m_b[4];
+static rect m_mark, m_text, m_find, m_slider, m_b[4];
 static int m_nb;
 
 static void draw_menu(void) {
@@ -682,8 +699,11 @@ static void draw_menu(void) {
     ring(cx, cy, 34, 3, BLACK);
     line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
     line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
-    text_fit(&f_serif_bold, 56, bk.title, W - 470, t, sizeof t);
+    text_fit(&f_serif_bold, 56, bk.title, W - 590, t, sizeof t);
     text(&f_serif_bold, 56, back_btn.x + 110, 46, t, BLACK);
+    m_find = (rect){W - 400, 20, 110, 110}; /* a magnifier, to look a word up */
+    ring(m_find.x + 50, m_find.y + 50, 22, 5, BLACK);
+    line(m_find.x + 66, m_find.y + 66, m_find.x + 84, m_find.y + 84, 7, BLACK);
     m_text = (rect){W - 280, 20, 130, 110};
     text_center(&f_serif_bold, 56, m_text.x + m_text.w / 2, 46, "Aa", BLACK);
     m_mark = (rect){W - 140, 20, 110, 110};
@@ -712,6 +732,61 @@ static void draw_menu(void) {
         m_b[i] = (rect){MARGIN + i * (bw + gap), H - 130, bw, 96};
         pill(m_b[i], lab[i], 0);
     }
+}
+
+/* ---- looking words up ------------------------------------------------------------ */
+
+static page_words words;
+
+/* Reads the words on the page from MuPDF, each with its box on the screen.
+ * The helper answers one w line per word and then ok. */
+static void load_words(void) {
+    char cmd[32], line[600], text[64];
+    words.n = 0;
+    int n = snprintf(cmd, sizeof cmd, "words\t%d\n", bk.page);
+    helper_timeout = HELPER_TIMEOUT_MS;
+    if (rin < 0 || write(rin, cmd, n) < 0) return;
+    while (helper_line(line, sizeof line) && line[0] == 'w') {
+        int x0 = (int)(field_float(line, 2) * pg_scale) + pg_x, y0 = (int)(field_float(line, 3) * pg_scale) + pg_y;
+        int x1 = (int)(field_float(line, 4) * pg_scale) + pg_x, y1 = (int)(field_float(line, 5) * pg_scale) + pg_y;
+        int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        if (cx < 0 || cx >= W || cy < 0 || cy >= VIEW_H) continue; /* in another column strip */
+        field(line, 6, text, sizeof text);
+        words_add(&words, text, field_int(line, 1), (rect){x0, y0, x1 - x0 + 1, y1 - y0 + 1});
+    }
+}
+
+/* Shows the entries for word over the page until the card is closed. Look
+ * up on the card types another word, starting from this one. */
+static void look_up(const char *word, int at_top, int whole) {
+    char typed[WORD_MAX];
+    snprintf(typed, sizeof typed, "%s", word);
+    while (lookup_card(typed, at_top, VIEW_H, whole) == CARD_TYPE) {
+        if (!text_entry("Look up", "Type a word to look up.", typed, sizeof typed, 0)) break;
+        draw_page();
+        at_top = 0;
+        whole = 1;
+    }
+    draw_page();
+    flip();
+}
+
+/* A finger has rested on the page at (x, y): the word there turns black
+ * until the finger lifts, and its card opens over the other half. */
+static void hold_word(int x, int y) {
+    char text[WORD_MAX * 2];
+    load_words();
+    int i = word_at(&words, x, y);
+    if (i < 0) { while (input_wait(-1).type != EV_TAP) {} return; }
+    selection s = word_selection(&words, i);
+    for (int k = s.first; k <= s.last; k++) {
+        rect r = words.w[k].r;
+        invert(r.x, r.y, r.w, r.h);
+        refresh(r.x, r.y, r.w, r.h, WF_A2, 0, 0);
+    }
+    while (input_wait(-1).type != EV_TAP) {}
+    selection_text(&words, s, text, sizeof text);
+    look_up(text, words.w[i].r.y > VIEW_H / 2, 0);
 }
 
 /* ---- reading ---------------------------------------------------------------------- */
@@ -895,11 +970,18 @@ static void read_book(void) {
     flip_flash();
     for (;;) {
         event e = input_wait(-1);
+        /* A finger that rests on the page looks up the word under it. */
+        if (!menu && !bk.comic && e.type == EV_DOWN && e.y < VIEW_H) {
+            event next = input_wait(HOLD_MS);
+            if (next.type == EV_NONE) { hold_word(e.x, e.y); continue; }
+            e = next;
+        }
         if (e.type == EV_NONE) continue;
         if (e.type == EV_POWER) { sleep_now(); continue; }
         if (menu && e.type == EV_DOWN) {
             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
             if (hit(m_text, e.x, e.y)) press_on(m_text);
+            if (hit(m_find, e.x, e.y)) press_on(m_find);
             for (int i = 0; i < m_nb; i++) if (hit(m_b[i], e.x, e.y)) press_on(m_b[i]);
             continue;
         }
@@ -929,6 +1011,16 @@ static void read_book(void) {
             menu = 0;
             draw_page();
             flip();
+            continue;
+        }
+        if (hit(m_find, e.x, e.y)) {
+            char word[WORD_MAX] = "";
+            press_forget();
+            menu = 0;
+            int typed = text_entry("Look up", "Type a word to look up.", word, sizeof word, 0);
+            draw_page();
+            if (typed && word[0]) look_up(word, 0, 1);
+            else flip();
             continue;
         }
         if (hit(m_mark, e.x, e.y)) {
