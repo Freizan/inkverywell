@@ -18,7 +18,7 @@ printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"
 printf '#!/bin/sh\n[ -z "${MOUNT_FAILS:-}" ]\n' > "$W/bin/kindle"
 chmod +x "$W/bin/df" "$W/bin/kindle"
 
-# This system, as its owner left it: an app list in their order with Verso
+# This system, as its owner left it, with Doom removed: an app list in their order with Verso
 # and a program of their own added, an entry that runs a release program, a release that shipped Minecraft, an
 # extra path to keep, and a path that must never be copied.
 mkdir -p "$W/old/etc/own" "$W/old/etc/dropbear" "$W/old/root" "$W/old/usr/local/bin" "$W/old/opt/mine"
@@ -33,6 +33,7 @@ Mine|gear|/usr/local/bin/mine --big
 EOF
 cat > "$W/old/etc/own/apps.release" <<'EOF'
 # Label|icon|command
+Doom|skull|/usr/local/bin/doom
 Books|book|/usr/local/bin/books
 Minecraft|cube|/usr/local/games/rd-kindle
 Notes|page|/usr/local/bin/notes
@@ -44,11 +45,11 @@ echo "my notes" > "$W/old/root/notes.txt"
 echo "my program" > "$W/old/usr/local/bin/mine"
 echo "old books" > "$W/old/usr/local/bin/books"
 echo data > "$W/old/opt/mine/data"
-# The next version as released: Books is now Library, Minecraft is gone and
-# Maps is new.
+# The next version as released: Books is now Library, Minecraft is gone,
+# Maps is new, and Doom, which the owner removed, is still there.
 new_image() {
     rm -rf "$W/new" && mkdir -p "$W/new/etc/own" "$W/new/etc/dropbear" "$W/new/root" "$W/new/usr/local/bin"
-    printf '# Label|icon|command, as released\nLibrary|book|/usr/local/bin/books\nNotes|page|/usr/local/bin/notes\nMaps|globe|/usr/local/bin/maps\n' > "$W/new/etc/own/apps"
+    printf '# Label|icon|command, as released\nLibrary|book|/usr/local/bin/books\nNotes|page|/usr/local/bin/notes\nDoom|skull|/usr/local/bin/doom\nMaps|globe|/usr/local/bin/maps\n' > "$W/new/etc/own/apps"
     cp "$W/new/etc/own/apps" "$W/new/etc/own/apps.release"
     cp "$ROOT/src/rootfs/etc/own/keep" "$W/new/etc/own/keep"
     echo "My Kindle" > "$W/new/etc/own/name"

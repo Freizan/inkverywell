@@ -77,8 +77,9 @@ checksum_ok() {
 
 # The home screen's apps for the new version, keyed by command: the owner's
 # order, with the release's own entries as the new version ships them,
-# the apps the owner added, and none the new version dropped. The release's
-# new apps go at the end. Prints the programs of the owner's apps, to copy.
+# the apps the owner added, and none the new version dropped. Apps new in
+# this release go at the end, and ones the owner removed stay removed.
+# Prints the programs of the owner's apps, to copy.
 MERGE_APPS='
 import sys
 old, new = sys.argv[1], sys.argv[2]
@@ -101,7 +102,7 @@ for command, line in mine.items():
     elif command not in released_before:
         merged.append(line)
         added.append(command)
-merged += released_now.values()
+merged += [line for command, line in released_now.items() if command not in released_before]
 with open(new + "/apps", "w") as f:
     f.write("\n".join(comments + merged) + "\n")
 for command in added:
