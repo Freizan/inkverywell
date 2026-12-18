@@ -146,7 +146,9 @@ The **SSH** app runs a second SSH server, on port 2022, that other computers on 
 
 This server accepts the password and also the keys in `linux/authorized_keys`. Only a hash of the password is saved, in `linux/ssh-password` on the drive, and **Remove password** deletes it and leaves keys as the only way in. Anyone on the same network can try passwords, so pick a long one, or use a key and remove the password. SSH stays on across reboots until you turn it off.
 
-A sleeping Kindle can't answer, so SSH normally pauses while the Kindle sleeps and comes back when it wakes. With **Keep on while asleep** turned on, the Kindle shows the sleep screen and turns off the frontlight, but it doesn't suspend, so SSH keeps working. That uses noticeably more battery. Press the power button to wake it as usual.
+A sleeping Kindle can't answer, so SSH normally pauses while the Kindle sleeps and comes back when it wakes. With **Keep on while asleep** turned on, the Kindle shows the sleep screen and turns off the frontlight, but it doesn't suspend for 2 hours, so SSH keeps working. That uses a percent or two of battery an hour, so after 2 hours it suspends anyway and SSH pauses until you press the power button. Press the power button to wake it as usual.
+
+Each suspend and wake adds a `Suspend` and a `Resume` line to `linux/battery.log`, next to the ten-minute samples, so the log shows how much a night asleep used.
 
 ## How it works
 

@@ -8,7 +8,6 @@
 #include <sys/utsname.h>
 #include <time.h>
 
-#define BATTERY_LOG "/mnt/us/linux/battery.log"
 #define DAY (24 * 3600)
 
 static void read_str(const char *path, char *out, int n) {
