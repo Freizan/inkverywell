@@ -1,0 +1,151 @@
+#!/bin/sh
+# inkwell-update: updates Inkwell over Wi-Fi from its GitHub releases.
+#   inkwell-update check     prints "available VERSION BYTES", or "current VERSION"
+#   inkwell-update download  downloads the newest release of this edition,
+#                            checks it against SHA256SUMS and stages it
+#   inkwell-update cancel    removes a staged update
+#   inkwell-update rollback  asks the next boot for the previous version
+# The running image is never changed. A staged update waits beside it as
+# alpine.img.new and boot.sh.new, and boot.sh installs it before it mounts
+# anything, keeping the current image as alpine.img.old. An interrupted
+# download carries on where it stopped when run again.
+U=/mnt/us/linux
+S=$U/update
+RELEASES=https://api.github.com/repos/pragyaangaur/inkwell/releases
+IMAGE_MB=1100 # alpine.img unpacks to 1 GB (SIZE in build-rootfs.sh)
+
+current() { cat /etc/own/version 2>/dev/null || echo unknown; }
+edition() { if [ -f /etc/own/pw4-release ]; then echo pw4; else echo common; fi; }
+size() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
+
+# Both editions upload Inkwell-<version>.zip, so only the release title tells
+# them apart. A version that is not a number, such as a commit, is older than
+# every release.
+PICK='
+import json, sys
+current, edition = sys.argv[1], sys.argv[2]
+title = {"pw4": "Paperwhite 4", "common": "Common"}[edition]
+
+def key(v):
+    """1.10.0 is newer than 1.9.2, and 1.6.0 is newer than 1.6.0-rc.1."""
+    core, _, pre = v.partition("-")
+    return [int(n) for n in core.split(".")], pre == ""
+
+best = None
+for r in json.load(sys.stdin):
+    v = r["tag_name"].removeprefix("v")
+    assets = {a["name"]: a for a in r["assets"]}
+    zip_, sums = assets.get(f"Inkwell-{v}.zip"), assets.get("SHA256SUMS")
+    if r["draft"] or r["prerelease"] or title not in (r["name"] or "") or not zip_ or not sums:
+        continue
+    try:
+        k = key(v)
+    except ValueError:
+        continue
+    if best is None or k > best[0]:
+        best = (k, v, zip_, sums)
+try:
+    mine = key(current)
+except ValueError:
+    mine = None
+if best and (mine is None or best[0] > mine):
+    print(best[1], best[2]["size"], best[2]["browser_download_url"], best[3]["browser_download_url"])
+'
+
+# The newest release that is newer than this one, as
+# "VERSION BYTES ZIP_URL SUMS_URL", or nothing when this one is the newest.
+newest() {
+    mkdir -p "$S"
+    if ! curl -fsSL --retry 3 -o "$S/releases.json" "$RELEASES"; then
+        echo "Could not reach GitHub. Is Wi-Fi on?" >&2
+        return 2
+    fi
+    python3 -c "$PICK" "$(current)" "$(edition)" < "$S/releases.json"
+}
+
+# Is file $1 the file $2 that the SHA256SUMS file $3 lists? The hashes are
+# compared here, because some sha256sum -c pass a line they cannot read.
+checksum_ok() {
+    want=$(awk -v n="$2" '$2 == n || $2 == "*" n {print $1; exit}' "$3")
+    have=$(sha256sum "$1" | awk '{print $1}')
+    [ -n "$want" ] && [ "$want" = "$have" ]
+}
+
+check() {
+    r=$(newest) || exit 2
+    if [ -n "$r" ]; then set -- $r; echo "available $1 $2"; else echo "current $(current)"; fi
+}
+
+download() {
+    r=$(newest) || exit 2
+    [ -n "$r" ] || { echo "Inkwell $(current) is the newest version."; exit 0; }
+    set -- $r
+    v=$1 bytes=$2 zip_url=$3 sums_url=$4
+    zip=$S/Inkwell-$v.zip.part
+    # A staged update that is being replaced must never install half done.
+    rm -f "$U/UPDATE_READY" "$U/alpine.img.new" "$U/boot.sh.new"
+    sync
+    for f in "$S"/*.zip.part; do [ "$f" = "$zip" ] || rm -f "$f"; done
+    free_kb=$(df -Pk "$U" | awk 'NR == 2 {print $4}')
+    need_kb=$(((bytes - $(size "$zip")) / 1024 + IMAGE_MB * 1024))
+    if [ "$free_kb" -lt "$need_kb" ]; then
+        echo "Inkwell $v needs $((need_kb / 1024)) MB free on the Kindle, and it has $((free_kb / 1024)) MB."
+        exit 1
+    fi
+
+    echo "Downloading Inkwell $v..."
+    if [ "$(size "$zip")" != "$bytes" ]; then
+        curl -fL --retry 5 -C - --progress-bar -o "$zip" "$zip_url" || {
+            echo "The download stopped. Check Wi-Fi and try again to carry on."; exit 1; }
+    fi
+    curl -fsSL --retry 3 -o "$S/SHA256SUMS" "$sums_url" || {
+        echo "Could not download the checksums. Try again."; exit 1; }
+    echo "Checking it..."
+    if ! checksum_ok "$zip" "Inkwell-$v.zip" "$S/SHA256SUMS"; then
+        rm -f "$zip"
+        echo "The download did not match its checksum and was removed. Try again."
+        exit 1
+    fi
+
+    echo "Unpacking it..."
+    unzip -p "$zip" linux/boot.sh > "$S/boot.sh"
+    # boot.sh decides whether a new image stays. One that cannot roll back
+    # could leave a failed update in place, so that release needs USB.
+    if ! grep -q '^roll_back()' "$S/boot.sh"; then
+        rm -rf "$S"
+        echo "Inkwell $v cannot undo itself if it fails to start, so install it over USB."
+        exit 1
+    fi
+    if ! unzip -p "$zip" linux/alpine.img > "$U/alpine.img.new.part"; then
+        rm -f "$U/alpine.img.new.part"
+        echo "Could not unpack it. Is the Kindle's storage full?"
+        exit 1
+    fi
+    # The Inkwell scripts in the Kindle library, such as "Inkwell: roll back".
+    unzip -o -q "$zip" 'documents/*' -d "$U/.."
+    mv -f "$U/alpine.img.new.part" "$U/alpine.img.new"
+    mv -f "$S/boot.sh" "$U/boot.sh.new"
+    sync
+    echo "$v" > "$U/UPDATE_READY"
+    rm -rf "$S"
+    sync
+    echo "Inkwell $v is ready. It installs when the Kindle restarts."
+}
+
+cancel() {
+    rm -rf "$U/UPDATE_READY" "$U/alpine.img.new" "$U/alpine.img.new.part" "$U/boot.sh.new" "$S"
+    sync
+    echo "The update was removed."
+}
+
+rollback() {
+    [ -f "$U/alpine.img.old" ] || { echo "No earlier version is kept on this Kindle."; exit 1; }
+    touch "$U/ROLLBACK"
+    sync
+    echo "The earlier version comes back when the Kindle restarts."
+}
+
+case "$1" in
+check | download | cancel | rollback) "$1" ;;
+*) echo "usage: inkwell-update check|download|cancel|rollback"; exit 1 ;;
+esac

@@ -1,8 +1,10 @@
-/* settings: restart, power off, the stock Kindle UI, a graph of the battery
- * over the last day (own-init logs it every ten minutes), and an About card
- * with what the device is doing. Exits 10, 11 or 12 to ask home (and through it
- * own-init) for the Kindle UI, a reboot or power off. */
+/* settings: restart, power off, the stock Kindle UI, software updates (the
+ * update screen), a graph of the battery over the last day (own-init logs it
+ * every ten minutes), and an About card with what the device is doing. Exits
+ * 10, 11 or 12 to ask home (and through it own-init) for the Kindle UI, a
+ * reboot or power off. */
 #include "ui.h"
+#include <sys/wait.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
@@ -17,7 +19,7 @@ static void read_str(const char *path, char *out, int n) {
     if (f) { if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0; fclose(f); }
 }
 
-static rect restart_btn, off_btn, kindle_btn;
+static rect restart_btn, off_btn, kindle_btn, update_btn;
 
 static void about_row(int *y, const char *k, const char *v) {
     char fit[120];
@@ -80,10 +82,12 @@ static void draw(void) {
     int bw = (W - 2 * MARGIN - 40) / 2;
     restart_btn = (rect){MARGIN, 210, bw, 110};
     off_btn = (rect){MARGIN + bw + 40, 210, bw, 110};
-    kindle_btn = (rect){MARGIN, 350, W - 2 * MARGIN, 110};
+    kindle_btn = (rect){MARGIN, 350, bw, 110};
+    update_btn = (rect){MARGIN + bw + 40, 350, bw, 110};
     pill(restart_btn, "Restart", 0);
     pill(off_btn, "Power off", 0);
-    pill(kindle_btn, "Open the stock Kindle UI once", 0);
+    pill(kindle_btn, "Kindle UI once", 0);
+    pill(update_btn, "Software update", 0);
 
     text(&f_serif_bold, 52, MARGIN, 490, "Battery", BLACK);
     battery_graph(MARGIN, 566, W - 2 * MARGIN, 270);
@@ -123,6 +127,21 @@ static void draw(void) {
     flip();
 }
 
+/* The update screen, which exits 11 to restart into an update. */
+static int run_update(void) {
+    int st = 0;
+    wait_last_update();
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl("/usr/local/bin/update", "update", (char *)0);
+        _exit(127);
+    }
+    if (pid > 0) waitpid(pid, &st, 0);
+    input_drain();
+    screen_taken_back();
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 0;
+}
+
 int main(void) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
@@ -135,6 +154,7 @@ int main(void) {
             else if (hit(restart_btn, e.x, e.y)) press_on(restart_btn);
             else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
             else if (hit(kindle_btn, e.x, e.y)) press_on(kindle_btn);
+            else if (hit(update_btn, e.x, e.y)) press_on(update_btn);
             continue;
         }
         if (e.type != EV_TAP) continue;
@@ -143,6 +163,11 @@ int main(void) {
         if (hit(restart_btn, e.x, e.y)) return 11;
         if (hit(off_btn, e.x, e.y)) return 12;
         if (hit(kindle_btn, e.x, e.y)) return 10;
+        if (hit(update_btn, e.x, e.y)) {
+            if (run_update() == 11) return 11;
+            draw();
+            continue;
+        }
         press_off();
     }
 }

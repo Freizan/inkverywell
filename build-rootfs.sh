@@ -45,6 +45,8 @@ done
 
 cp -R src/rootfs/. "$S/" # "dir/." copies the contents with both BSD and GNU cp
 if [ "$RELEASE_TARGET" = pw4 ]; then touch "$S/etc/own/pw4-release"; fi
+# The release version, which inkwell-update compares with GitHub's releases.
+[ -n "${INKWELL_VERSION:-}" ] && echo "$INKWELL_VERSION" > "$S/etc/own/version"
 mkdir -p "$S/root/.ssh" "$S/etc/dropbear" "$S/usr/share/fonts/inkwell" "$S/usr/local/games"
 # Your own SSH key (made by ./ssh.sh) and a fixed host key, so rebuilding the
 # image doesn't trip SSH's host key check. Release images set NO_KEYS=1 and
@@ -57,7 +59,7 @@ fi
 chmod 700 "$S/root" "$S/root/.ssh"
 chmod 1777 "$S/tmp"
 cp fonts/*.ttf "$S/usr/share/fonts/inkwell/"
-for p in home splash wifi settings notes sketch browser term chess books arxiv sshapp dashboard doom quill quill-code inkllm tap; do cp out/$p "$S/usr/local/bin/"; done
+for p in home splash wifi settings update notes sketch browser term chess books arxiv sshapp dashboard doom quill quill-code inkllm tap; do cp out/$p "$S/usr/local/bin/"; done
 cp out/rd-kindle out/triking "$S/usr/local/games/"
 mkdir -p "$S/usr/local/share/doom"
 cp downloads/doom/doom1.wad "$S/usr/local/share/doom/" # the shareware episode, free to share

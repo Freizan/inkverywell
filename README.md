@@ -112,9 +112,15 @@ The Dashboard reads its settings from `linux/dashboard.conf` on the Kindle's dri
 
 Everything is fetched again every `refresh_minutes` (15 by default) while the Kindle is awake, and tapping the line at the bottom fetches it now. The Kindle needs Wi-Fi for all of it. Leaving the Dashboard open keeps the Kindle from suspending, which uses noticeably more battery than sleeping, so keep it on the charger if it stays up for days.
 
+## Updating over Wi-Fi
+
+In Settings, tap **Software update**, then **Check for updates**. Inkwell asks GitHub for the newest release of its own edition, common or PW4, downloads it, and checks it against the release's `SHA256SUMS` before it keeps anything. The update installs at the next restart. It goes next to the running system, never over it, and the version it replaces stays on the drive as `linux/alpine.img.old`.
+
+If the new version does not reach its home screen, the Kindle opens its normal UI once, and the next **Inkwell: start** brings back the version you had. To go back later, tap **Go back to the earlier version** on the same screen, or **Inkwell: roll back** in the Kindle library. The release must include this rollback, so the first release after 1.5.1 is the first one that can be installed this way. An update replaces the whole Linux image, as a USB update does, so changes made inside the image, such as extra home screen apps or the SSH host key, do not carry over.
+
 ## Going back to the normal Kindle
 
-- **Once:** in Settings, tap **Open the stock Kindle UI once**. The Kindle reboots into its own UI, and the next boot is Inkwell again. Pressing the power button while the Inkwell splash is showing does the same thing.
+- **Once:** in Settings, tap **Kindle UI once**. The Kindle reboots into its own UI, and the next boot is Inkwell again. Pressing the power button while the Inkwell splash is showing does the same thing.
 - **For good:** go back to the normal UI once, then tap **Inkwell: off** in the library. **Inkwell: start** turns it back on.
 - **Uninstall:** in the normal UI, tap **Inkwell: uninstall**. That removes the boot hook, and you can then delete the `linux` folder from the drive.
 
