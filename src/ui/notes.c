@@ -129,6 +129,11 @@ static const char *skip_lines(const char *s, int n, int w) {
     return s;
 }
 
+/* Where draw_text_area last put the caret's line, and how many lines it
+ * scrolled off the top, so the editor can redraw just the lines typing
+ * changed. */
+static int caret_y, lines_hidden;
+
 /* Draws the text so its end (where typing happens) is always on screen, with
  * a caret after the last character. */
 static void draw_text_area(void) {
@@ -146,6 +151,8 @@ static void draw_text_area(void) {
     }
     if (newline_end) { cx = MARGIN; cy += c.count ? ED_LINE : 0; }
     fill(cx + 3, cy + 4, 4, ED_LINE - 6, BLACK);
+    caret_y = cy;
+    lines_hidden = total > max_lines ? total - max_lines : 0;
 }
 
 static void editor_frame(void) {
@@ -197,6 +204,9 @@ static void edit(const char *file) {
     editor_frame();
     flip();
     int dirty = 0, unsaved = 0, area_top = ED_Y + 10, area_h = KB_TOP - 30 - area_top;
+    /* the lines typing changed since the last pause: from where the caret
+     * was then to wherever it has been since */
+    int band0 = caret_y, band1 = caret_y, hidden0 = lines_hidden;
     time_t saved_at = time(0);
     for (;;) {
         event e = input_wait(dirty ? 700 : unsaved ? AUTOSAVE_S * 1000 : -1);
@@ -207,7 +217,15 @@ static void edit(const char *file) {
             saved_at = time(0);
         }
         if (e.type == EV_NONE) {
-            if (dirty) { refresh(0, area_top, W, area_h, WF_GL16, 0, 0); dirty = 0; }
+            if (dirty) {
+                draw_text_area();
+                /* all of it if the text scrolled, otherwise just those lines */
+                if (lines_hidden != hidden0) type_settle(0, area_top, W, area_h);
+                else type_settle(0, band0 - 4, W, band1 - band0 + ED_LINE + 8);
+                band0 = band1 = caret_y;
+                hidden0 = lines_hidden;
+                dirty = 0;
+            }
             continue;
         }
         if (e.type == EV_POWER) { save_or_warn(name); return; }
@@ -232,7 +250,9 @@ static void edit(const char *file) {
         }
         text_buf[text_len] = 0;
         draw_text_area();
-        refresh(0, area_top, W, area_h, WF_A2, 0, 0);
+        type_frame(0, area_top, W, area_h);
+        if (caret_y < band0) band0 = caret_y;
+        if (caret_y > band1) band1 = caret_y;
         dirty = unsaved = 1;
     }
 }

@@ -254,7 +254,7 @@ int main(int argc, char **argv) {
         event e = input_wait(0);
         if (e.type == EV_NONE) {
             if (evq_head != evq_tail) continue;
-            if (dirty) { refresh(0, FIELD_Y2 - 8, W, FIELD_H2 + 16, WF_GL16, 0, 0); dirty = 0; }
+            if (dirty) { draw_field(input); type_settle(0, FIELD_Y2 - 8, W, FIELD_H2 + 16); dirty = 0; }
             if (chat_dirty && !busy) { refresh(0, TOP, W, CHAT_B - TOP, WF_GL16, 0, 0); chat_dirty = 0; }
             continue;
         }
@@ -321,7 +321,7 @@ int main(int argc, char **argv) {
             input[len + 1] = 0;
         }
         draw_field(input);
-        refresh(0, FIELD_Y2 - 8, W, FIELD_H2 + 16, WF_A2, 0, 0);
+        type_frame(0, FIELD_Y2 - 8, W, FIELD_H2 + 16);
         dirty = 1;
     }
     llm_stop();

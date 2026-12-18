@@ -177,6 +177,22 @@ static void kb_draw(void) {
 }
 static void kb_refresh(void) { refresh(0, KB_TOP - 22, W, H - KB_TOP + 22, WF_GL16, 0, 0); }
 
+/* Typed text goes up as a fast A2 frame for each key, and once typing
+ * pauses the caller draws the text in grey again for type_settle. A2 needs
+ * a black-and-white target, as the brightness slider found, so the frame is
+ * thresholded first. On the PW4 the partial grey redraw (REAGL) after A2
+ * left the letters faint, with a ghost of the old cursor, so there the
+ * region alone flashes instead. */
+static void type_frame(int x, int y, int w, int h) {
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) fb[j * PITCH + i] = fb[j * PITCH + i] < 0x80 ? BLACK : WHITE;
+    refresh(x, y, w, h, WF_A2, 0, 0);
+}
+static void type_settle(int x, int y, int w, int h) {
+    if (board_pw4()) refresh(x, y, w, h, WF_GC16, 1, 0);
+    else refresh(x, y, w, h, WF_GL16, 0, 0);
+}
+
 /* Feedback for a finger landing on the keyboard. */
 static void kb_down(int x, int y) {
     for (int i = 0; i < kb_nkeys; i++)
@@ -258,11 +274,8 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
         event e = input_wait(dirty ? 600 : -1);
         if (e.type == EV_NONE) {
             if (dirty) {
-                field_draw(buf, secret, shown); /* in grey again, over the black-and-white frame */
-                /* The PW4's partial grey update (REAGL) left the letters faint
-                 * after A2, so there the field alone flashes instead. */
-                if (board_pw4()) refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GC16, 1, 0);
-                else refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GL16, 0, 0);
+                field_draw(buf, secret, shown);
+                type_settle(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H);
                 dirty = 0;
             }
             continue;
@@ -294,11 +307,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
             buf[len + 1] = 0;
         }
         field_draw(buf, secret, shown);
-        /* A2 needs a black-and-white target. On the PW4 the text's grey
-         * edges left the typed letters faint, even after the grey redraw. */
-        for (int y = FIELD_Y; y < FIELD_Y + FIELD_H; y++)
-            for (int x = MARGIN; x < W - MARGIN; x++) fb[y * PITCH + x] = fb[y * PITCH + x] < 0x80 ? BLACK : WHITE;
-        refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
+        type_frame(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H);
         dirty = 1;
     }
 }
