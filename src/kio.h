@@ -56,7 +56,7 @@ static double now(void) {
     sys(S_CLOCK, 1, (long)ts, 0, 0, 0, 0);
     return ts[0] + ts[1] * 1e-9;
 }
-static void nap_ms(int ms) {
+static inline void nap_ms(int ms) {
     s32 ts[2] = {ms / 1000, (ms % 1000) * 1000000};
     sys(S_NANOSLEEP, (long)ts, 0, 0, 0, 0, 0);
 }
