@@ -178,7 +178,7 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 ## Things learned on the way
 
 - **The e-ink refresh ioctl.** `MXCFB_SEND_UPDATE` on this kernel takes a 72-byte struct (`0x4048462E`). The 76-byte form from newer kernel headers returns `EINVAL`, and the screen then never updates.
-- **Refresh speeds.** Measured on the device, a refresh takes the same time whatever the region size. Inkwell uses A2 for anything interactive and partial GC16 for page changes, with a full flash every eighth page to clear ghosting.
+- **Refresh speeds.** Measured on the device, a refresh takes the same time whatever the region size. Inkwell uses A2 for anything interactive and partial GC16 for page changes, with a full flash when an app opens and after every eight screens of partial updates (six on the Paperwhite 4) to clear ghosting.
 
   | Waveform | Time | Use |
   | --- | --- | --- |

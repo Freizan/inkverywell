@@ -203,25 +203,54 @@ static void wait_last_update(void) {
     last_mk = 0;
 }
 
+/* How many screens of partial updates come between full flashes: 6 on the
+ * PW4 and 8 on the PW3, or full_refresh_pages = N in linux/display.conf on
+ * the Kindle's drive (1 flashes every page). */
+#define DISPLAY_CONF "/mnt/us/linux/display.conf"
+static int flash_every(void) {
+    static int every;
+    if (every) return every;
+    every = board_pw4() ? 6 : 8;
+    FILE *f = fopen(DISPLAY_CONF, "r");
+    char line[128];
+    int n;
+    while (f && fgets(line, sizeof line, f))
+        if (sscanf(line, " full_refresh_pages = %d", &n) == 1 && n >= 1) every = n > 100 ? 100 : n;
+    if (f) fclose(f);
+    return every;
+}
+
 /* full=1 flashes the panel and clears ghosting, full=0 changes only what
  * changed. Drawing can carry on straight away, and wait is almost never
  * needed (but see wait_last_update).
  * An app's first full-screen page is the one that replaces the previous
  * app's screen, and losing it left that screen showing while the app took
  * taps for its own. So that one page is waited for, and if the driver never
- * finishes it, the page is sent again as a full flash. */
+ * finishes it, the page is sent again as a full flash. It is also always a
+ * flash, so the last app's ghost doesn't stay behind.
+ * Every partial update counts towards the next flash by its share of the
+ * screen, whoever sends it. Only a big grey update turns into the flash, so
+ * typing, drawing and streamed text (A2, DU, small regions) never flash in
+ * the middle, and the next page after them cleans up. */
 static int first_page_pending = 1;
+static float pages_since_flash;
 static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > W) w = W - x;
     if (y + h > H) h = H - y;
     if (w <= 0 || h <= 0) return;
+    int big = w * h >= W * H / 2, first = first_page_pending && big;
+    if (first) first_page_pending = 0;
+    if (!full && !first) pages_since_flash += (float)w * h / (W * H);
+    if (full || first || (big && (wf == WF_GC16 || wf == WF_GL16) && pages_since_flash >= flash_every())) {
+        if (!full) { x = y = 0; w = W; h = H; wf = WF_GC16; full = 1; }
+        pages_since_flash = 0;
+    }
     /* The waits below fix updates the PW4's driver dropped. The PW3 has never
      * shown that, and each wait costs it up to 660 ms, so it keeps drawing
      * without them. */
-    int big = w * h >= W * H / 2, verify = first_page_pending && big && board_pw4();
-    if (verify) first_page_pending = 0;
+    int verify = first && board_pw4();
     /* a big update straight after another (a press, a toast) waits for it,
      * so the two can't collide; 1 s covers the slowest waveform */
     if (big && board_pw4() && last_mk && mono_ms() - last_mk_ms < 1000) wait_last_update();
@@ -246,15 +275,10 @@ static void screen_taken_back(void) { first_page_pending = 1; }
 static void refresh_all(void) { refresh(0, 0, W, H, WF_GC16, 1, 1); }
 
 /* A screen change. Partial GC16 only redraws pixels that changed, which is
- * quicker and calmer than a flash. Every few pages a full flash clears the
- * ghosting that partial updates leave behind. */
-/* The PW4 flashes every 6 pages, the PW3 every 8. */
-static int pages_since_flash;
-static void flip(void) {
-    if (++pages_since_flash >= (board_pw4() ? 6 : 8)) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
-    else refresh(0, 0, W, H, WF_GC16, 0, 0);
-}
-static void flip_flash(void) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
+ * quicker and calmer than a flash, and refresh() flashes every few pages to
+ * clear the ghosting that partial updates leave behind. */
+static void flip(void) { refresh(0, 0, W, H, WF_GC16, 0, 0); }
+static void flip_flash(void) { refresh(0, 0, W, H, WF_GC16, 1, 0); }
 
 static void fill(int x, int y, int w, int h, unsigned char g) {
     if (x < 0) { w += x; x = 0; }

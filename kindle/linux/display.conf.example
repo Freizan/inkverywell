@@ -1,0 +1,8 @@
+# Settings for the e-ink screen. Copy this to display.conf in the linux folder
+# on the Kindle's drive. Lines starting with # are comments.
+
+# How many screens of quick (partial) updates come between full flashes,
+# which clear the ghosting that quick updates leave behind. Lower it if old
+# pages still show through, raise it for fewer flashes. 1 flashes every page.
+# Left out, it is 6 on the Paperwhite 4 and 8 on the Paperwhite 3.
+#full_refresh_pages = 4
