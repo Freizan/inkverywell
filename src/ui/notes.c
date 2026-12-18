@@ -220,7 +220,7 @@ static void edit(const char *file) {
             if (dirty) {
                 draw_text_area();
                 /* all of it if the text scrolled, otherwise just those lines */
-                if (lines_hidden != hidden0) type_settle(0, area_top, W, area_h);
+                if (!advanced_display() || lines_hidden != hidden0) type_settle(0, area_top, W, area_h);
                 else type_settle(0, band0 - 4, W, band1 - band0 + ED_LINE + 8);
                 band0 = band1 = caret_y;
                 hidden0 = lines_hidden;

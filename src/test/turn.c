@@ -49,6 +49,7 @@ static event touched(int x, int y) {
 
 int main(void) {
     board_is_pw4 = 1;
+    pw4_release = 1;
     W = PW; H = PH; PITCH = PP;
     panel = fb = calloc((size_t)PP, PH);
     if (!fb) return 2;

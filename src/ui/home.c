@@ -350,7 +350,7 @@ int main(int argc, char **argv) {
             continue;
         }
         /* a tap on the clock redraws everything with a flash, to clear ghosting */
-        if (e.y < RULE_Y && e.uy < RULE_Y) { draw_home(1); continue; }
+        if (advanced_display() && e.y < RULE_Y && e.uy < RULE_Y) { draw_home(1); continue; }
         /* lifted on another place, well away from where it landed: a move */
         int to = app_at(e.ux, e.uy), from = drag;
         drag = over = -1;

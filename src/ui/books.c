@@ -811,6 +811,7 @@ static int open_book(const char *path) {
     bk.comic = dot && (!strcasecmp(dot, ".cbz") || !strcasecmp(dot, ".cbt"));
     if (bk.comic && !bk.opened) bk.mode = 2; /* a new comic opens in Panels */
     int saved_pages = bk.pages;
+    if (!advanced_display()) bk.turn = UPRIGHT;
     screen_turn(bk.turn); /* before the layout, which takes W and VIEW_H */
     if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", path, W, VIEW_H, bk.em, style_file())) {
         screen_turn(UPRIGHT);
@@ -899,8 +900,10 @@ static void text_settings(void) {
         rows[nr++] = (setting){"Margins", &style.margins, COUNT(MARGINS)};
     }
     if (!bk.comic) rows[nr++] = (setting){"Weight", &style.weight, COUNT(WEIGHTS)};
-    rows[nr++] = (setting){"Page flash", &style.flash, COUNT(FLASHES)};
-    rows[nr++] = (setting){"Orientation", &bk.turn, COUNT(TURNS)};
+    if (advanced_display()) {
+        rows[nr++] = (setting){"Page flash", &style.flash, COUNT(FLASHES)};
+        rows[nr++] = (setting){"Orientation", &bk.turn, COUNT(TURNS)};
+    }
     rect less[7], more[7];
     for (int i = 0; i < nr; i++) {
         int y = LIST_Y + i * ROW_H;
@@ -998,7 +1001,7 @@ static void read_book(void) {
         }
         if (e.type != EV_TAP) continue;
         if (!menu) {
-            if (e.y >= VIEW_H) { /* the page number: clear the ghosting */
+            if (advanced_display() && e.y >= VIEW_H) { /* the page number: clear the ghosting */
                 flip_flash();
             } else if (e.y < 150) { /* the menu */
                 menu = 1;

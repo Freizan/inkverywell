@@ -184,12 +184,15 @@ static void kb_refresh(void) { refresh(0, KB_TOP - 22, W, H - KB_TOP + 22, WF_GL
  * left the letters faint, with a ghost of the old cursor, so there the
  * region alone flashes instead. */
 static void type_frame(int x, int y, int w, int h) {
-    for (int j = y; j < y + h; j++)
-        for (int i = x; i < x + w; i++) fb[j * PITCH + i] = fb[j * PITCH + i] < 0x80 ? BLACK : WHITE;
+    if (advanced_display()) {
+        for (int j = y < 0 ? 0 : y; j < y + h && j < H; j++)
+            for (int i = x < 0 ? 0 : x; i < x + w && i < W; i++)
+                fb[j * PITCH + i] = fb[j * PITCH + i] < 0x80 ? BLACK : WHITE;
+    }
     refresh(x, y, w, h, WF_A2, 0, 0);
 }
 static void type_settle(int x, int y, int w, int h) {
-    if (board_pw4()) refresh(x, y, w, h, WF_GC16, 1, 0);
+    if (advanced_display()) refresh(x, y, w, h, WF_GC16, 1, 0);
     else refresh(x, y, w, h, WF_GL16, 0, 0);
 }
 
@@ -269,7 +272,8 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
     /* The prompt replaces the whole page, and the keyboard leaves a strong
      * ghost, so the screen flashes on the way in and the caller's next page
      * flashes on the way out. */
-    flip_flash();
+    if (advanced_display()) flip_flash();
+    else flip();
     for (;;) {
         event e = input_wait(dirty ? 600 : -1);
         if (e.type == EV_NONE) {
@@ -287,7 +291,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
             continue;
         }
         if (e.type != EV_TAP) continue;
-        if (hit(back_btn, e.x, e.y)) { press_forget(); screen_taken_back(); return 0; }
+        if (hit(back_btn, e.x, e.y)) { press_forget(); if (advanced_display()) screen_taken_back(); return 0; }
         if (secret && hit(show_btn, e.x, e.y)) {
             press_forget();
             shown = !shown;
@@ -298,7 +302,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
         }
         int c = kb_tap(e.x, e.y), len = strlen(buf);
         if (c == K_NONE) continue;
-        if (c == K_ENTER) { screen_taken_back(); return 1; }
+        if (c == K_ENTER) { if (advanced_display()) screen_taken_back(); return 1; }
         if (c == K_BACK) {
             while (len > 0 && (buf[len - 1] & 0xC0) == 0x80) len--;
             if (len > 0) buf[len - 1] = 0;

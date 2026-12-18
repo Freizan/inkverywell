@@ -286,14 +286,15 @@ static int flash_every(void) {
  * An app's first full-screen page is the one that replaces the previous
  * app's screen, and losing it left that screen showing while the app took
  * taps for its own. So that one page is waited for, and if the driver never
- * finishes it, the page is sent again as a full flash. It is also always a
- * flash, so the last app's ghost doesn't stay behind.
- * Every partial update counts towards the next flash by its share of the
- * screen, whoever sends it. Only a big grey update turns into the flash, so
+ * finishes it, the page is sent again as a full flash. In the PW4 release,
+ * the first page also flashes so the last app's ghost doesn't stay behind.
+ * That release counts every partial update towards the next flash by its
+ * share of the screen. Only a big grey update turns into the flash, so
  * typing, drawing and streamed text (A2, DU, small regions) never flash in
  * the middle, and the next page after them cleans up. */
 static int first_page_pending = 1;
 static float pages_since_flash;
+static int legacy_pages_since_flash;
 static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
@@ -311,10 +312,12 @@ static void refresh(int x, int y, int w, int h, int wf, int full, int wait) {
     }
     int big = w * h >= W * H / 2, first = first_page_pending && big;
     if (first) first_page_pending = 0;
-    if (!full && !first) pages_since_flash += (float)w * h / (W * H);
-    if (full || first || (big && (wf == WF_GC16 || wf == WF_GL16) && pages_since_flash >= flash_every())) {
-        if (!full) { x = y = 0; w = panel_w(); h = panel_h(); wf = WF_GC16; full = 1; }
-        pages_since_flash = 0;
+    if (advanced_display()) {
+        if (!full && !first) pages_since_flash += (float)w * h / (W * H);
+        if (full || first || (big && (wf == WF_GC16 || wf == WF_GL16) && pages_since_flash >= flash_every())) {
+            if (!full) { x = y = 0; w = panel_w(); h = panel_h(); wf = WF_GC16; full = 1; }
+            pages_since_flash = 0;
+        }
     }
     /* The waits below fix updates the PW4's driver dropped. The PW3 has never
      * shown that, and each wait costs it up to 660 ms, so it keeps drawing
@@ -345,10 +348,20 @@ static void screen_taken_back(void) { first_page_pending = 1; }
 static void refresh_all(void) { refresh(0, 0, W, H, WF_GC16, 1, 1); }
 
 /* A screen change. Partial GC16 only redraws pixels that changed, which is
- * quicker and calmer than a flash, and refresh() flashes every few pages to
- * clear the ghosting that partial updates leave behind. */
-static void flip(void) { refresh(0, 0, W, H, WF_GC16, 0, 0); }
-static void flip_flash(void) { refresh(0, 0, W, H, WF_GC16, 1, 0); }
+ * quicker and calmer than a flash. The PW4 release counts updates in
+ * refresh(); the common release keeps the original flip() interval. */
+static void flip(void) {
+    int full = 0;
+    if (!advanced_display() && ++legacy_pages_since_flash >= (board_pw4() ? 6 : 8)) {
+        legacy_pages_since_flash = 0;
+        full = 1;
+    }
+    refresh(0, 0, W, H, WF_GC16, full, 0);
+}
+static void flip_flash(void) {
+    legacy_pages_since_flash = 0;
+    refresh(0, 0, W, H, WF_GC16, 1, 0);
+}
 
 static void fill(int x, int y, int w, int h, unsigned char g) {
     if (x < 0) { w += x; x = 0; }

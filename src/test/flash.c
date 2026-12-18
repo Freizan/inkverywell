@@ -68,9 +68,22 @@ int main(int argc, char **argv) {
     board_is_pw4 = atoi(argv[1]);
     int every = atoi(argv[2]);
     conf = argc > 3 ? argv[3] : NULL;
+    pw4_release = argc > 4 ? atoi(argv[4]) : 1;
     W = 1072; H = 1448; PITCH = 1088;
     fb = calloc((size_t)PITCH, H);
     assert(fb);
+
+    if (!advanced_display()) {
+        check(!flashed(0, 100, W, H - 100, WF_GL16), "common release first page stays partial");
+        for (int i = 0; i < every * 2; i++)
+            check(!flashed(0, 0, W, H, WF_GC16), "direct refresh stays partial");
+        for (int i = 1; i < every; i++) { flip(); check(!flashes, "legacy flip stays partial"); }
+        flip();
+        check(flashes == 1, "legacy flip clears at the original interval");
+        free(fb);
+        printf("PASS common display policy on %s\n", board_name());
+        return 0;
+    }
 
     check(flashed(0, 100, W, H - 100, WF_GL16), "an app's first big page flashes the whole screen");
     check(flash_every() == every, "the interval comes from display.conf, or the board default");
