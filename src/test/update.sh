@@ -9,11 +9,53 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT HUP INT TERM
 U=$W/us/linux
 mkdir -p "$W/bin" "$W/etc" "$W/dl" "$U"
-sed -e "s|/mnt/us|$W/us|g" -e "s|/etc/own|$W/etc|g" \
+sed -e "s|/mnt/us|$W/us|g" -e "/^current()/s|/etc/own|$W/etc|" -e "/^edition()/s|/etc/own|$W/etc|" \
     -e "s|^RELEASES=.*|RELEASES=file://$W/releases.json|" \
+    -e "s|^OLD=.*|OLD=$W/old|" -e "s|^NEW=.*|NEW=$W/new|" \
     "$ROOT/src/rootfs/usr/local/bin/inkwell-update" > "$W/inkwell-update"
 printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 9 9 ${FREE_KB:-9999999} 1%% /"\n' > "$W/bin/df"
-chmod +x "$W/bin/df"
+# The Kindle's mount: $W/new already holds the opened update.
+printf '#!/bin/sh\n[ -z "${MOUNT_FAILS:-}" ]\n' > "$W/bin/kindle"
+chmod +x "$W/bin/df" "$W/bin/kindle"
+
+# This system, as its owner left it: an app list in their order with Verso
+# and a program of their own added, an entry that runs a release program, a release that shipped Minecraft, an
+# extra path to keep, and a path that must never be copied.
+mkdir -p "$W/old/etc/own" "$W/old/etc/dropbear" "$W/old/root" "$W/old/usr/local/bin" "$W/old/opt/mine"
+cat > "$W/old/etc/own/apps" <<'EOF'
+# Label|icon|command
+Notes|page|/usr/local/bin/notes
+Verso|book|sh /mnt/us/verso/verso.sh inkwell
+Minecraft|cube|/usr/local/games/rd-kindle
+Books|book|/usr/local/bin/books
+Big Books|book|/usr/local/bin/books --big
+Mine|gear|/usr/local/bin/mine --big
+EOF
+cat > "$W/old/etc/own/apps.release" <<'EOF'
+# Label|icon|command
+Books|book|/usr/local/bin/books
+Minecraft|cube|/usr/local/games/rd-kindle
+Notes|page|/usr/local/bin/notes
+EOF
+{ cat "$ROOT/src/rootfs/etc/own/keep"; printf '/opt/mine\n/\n'; } > "$W/old/etc/own/keep"
+echo "Dung's Kindle" > "$W/old/etc/own/name"
+echo hostkey > "$W/old/etc/dropbear/dropbear_ed25519_host_key"
+echo "my notes" > "$W/old/root/notes.txt"
+echo "my program" > "$W/old/usr/local/bin/mine"
+echo "old books" > "$W/old/usr/local/bin/books"
+echo data > "$W/old/opt/mine/data"
+# The next version as released: Books is now Library, Minecraft is gone and
+# Maps is new.
+new_image() {
+    rm -rf "$W/new" && mkdir -p "$W/new/etc/own" "$W/new/etc/dropbear" "$W/new/root" "$W/new/usr/local/bin"
+    printf '# Label|icon|command, as released\nLibrary|book|/usr/local/bin/books\nNotes|page|/usr/local/bin/notes\nMaps|globe|/usr/local/bin/maps\n' > "$W/new/etc/own/apps"
+    cp "$W/new/etc/own/apps" "$W/new/etc/own/apps.release"
+    cp "$ROOT/src/rootfs/etc/own/keep" "$W/new/etc/own/keep"
+    echo "My Kindle" > "$W/new/etc/own/name"
+    echo "new books" > "$W/new/usr/local/bin/books"
+    echo "release file" > "$W/new/root/.profile"
+}
+new_image
 PATH="$W/bin:$PATH"; export PATH
 
 # A release zip as tools/release.sh lays it out. $2 is the boot.sh in it.
@@ -93,6 +135,31 @@ sh "$W/inkwell-update" download > "$W/out" 2>&1 || fail "download: $(cat "$W/out
 [ -f "$W/us/documents/Inkwell - roll back.sh" ] || fail "the library scripts were not copied"
 [ "$(cat "$U/alpine.img")" = running ] || fail "the running image changed"
 [ ! -e "$U/update" ] || fail "the download was left behind"
+
+# The owner's settings and apps went with it, and the release's own files
+# and apps are the new version's.
+carried() { # when, name
+    printf '# Label|icon|command, as released\nNotes|page|/usr/local/bin/notes\nVerso|book|sh /mnt/us/verso/verso.sh inkwell\nLibrary|book|/usr/local/bin/books\nBig Books|book|/usr/local/bin/books --big\nMine|gear|/usr/local/bin/mine --big\nMaps|globe|/usr/local/bin/maps\n' > "$W/apps.want"
+    cmp -s "$W/new/etc/own/apps" "$W/apps.want" || fail "$1: the apps are $(cat "$W/new/etc/own/apps")"
+    [ "$(cat "$W/new/etc/own/name")" = "$2" ] || fail "$1: the name was not kept"
+    [ "$(cat "$W/new/etc/dropbear/dropbear_ed25519_host_key")" = hostkey ] || fail "$1: the SSH host key was not kept"
+    [ "$(cat "$W/new/root/notes.txt")" = "my notes" ] || fail "$1: /root was not kept"
+    [ "$(cat "$W/new/usr/local/bin/mine")" = "my program" ] || fail "$1: the owner's app was not kept"
+    [ "$(cat "$W/new/opt/mine/data")" = data ] || fail "$1: the owner's keep path was not kept"
+    [ "$(cat "$W/new/usr/local/bin/books")" = "new books" ] || fail "$1: a release program was replaced"
+    [ "$(grep -c '^/opt/mine$' "$W/new/etc/own/keep")" = 1 ] || fail "$1: the owner's keep path is not on the new list once"
+}
+carried "download" "Dung's Kindle"
+
+# At shutdown the update takes the owner's latest settings, once over.
+echo "Dung's PW4" > "$W/old/etc/own/name"
+sh "$W/inkwell-update" carry > "$W/out" 2>&1 || fail "carry: $(cat "$W/out")"
+carried "carry again" "Dung's PW4"
+[ "$(cat "$U/UPDATE_READY")" = 1.10.0 ] || fail "carry again: the update is no longer ready"
+# If it cannot copy them, the update is removed rather than installed without them.
+if MOUNT_FAILS=1 sh "$W/inkwell-update" carry > "$W/out" 2>&1; then fail "carry with no mount succeeded"; fi
+staged && fail "carry with no mount left the update staged"
+new_image
 
 # Downloads that do not match SHA256SUMS are removed and nothing is staged,
 # not even the update staged before: a changed zip, a sum for another file,

@@ -30,7 +30,7 @@ if [ -s $U/timezone ]; then
     fi
 fi
 if [ ! -f /etc/.apk-registered ]; then
-    apk add --no-network /root/pkgs/*.apk && touch /etc/.apk-registered
+    apk add --no-network /usr/local/share/inkwell/pkgs/*.apk && touch /etc/.apk-registered
 fi
 ifconfig lo 127.0.0.1 up
 
@@ -151,5 +151,7 @@ for f in /run/dropbear.pid /run/wpa_supplicant.pid /run/udhcpc.wlan0.pid; do
 done
 killall udhcpd 2>/dev/null
 ssh-wifi stop
+# A staged update takes the owner's latest settings and apps with it.
+[ -f $U/UPDATE_READY ] && inkwell-update carry
 sync
 exit $rc

@@ -13,7 +13,7 @@ The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of fre
 
 **Update over Wi-Fi**
 
-From the first release after 1.5.1, open Settings, tap **Software update**, then **Check for updates**. Inkwell downloads the newest release of its edition, checks it against `SHA256SUMS`, and installs it when the Kindle restarts. It keeps the version you had. If the new one does not reach its home screen, the Kindle opens its normal UI once, and **Inkwell: start** then brings back the version you had. An update over Wi-Fi replaces the whole Linux image, like an update over USB, so changes you made inside the image do not carry over. It needs about 1.3 GB of free space on the drive while it downloads and unpacks.
+From the first release after 1.5.1, open Settings, tap **Software update**, then **Check for updates**. Inkwell downloads the newest release of its edition, checks it against `SHA256SUMS`, and installs it when the Kindle restarts. It keeps the version you had. If the new one does not reach its home screen, the Kindle opens its normal UI once, and **Inkwell: start** then brings back the version you had. Your settings and apps come with it: the home screen's apps in your order (Verso too), the Kindle's name, its SSH host key and your files in `/root`. Add other paths to `/etc/own/keep` to keep them as well. It needs about 1.3 GB of free space on the drive while it downloads and unpacks.
 
 **Roll back**
 

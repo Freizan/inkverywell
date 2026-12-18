@@ -31,15 +31,17 @@ mkdir -p "$S"
 tar -xpzf "$A"/alpine-minirootfs-3.24.2-armv7.tar.gz -C "$S"
 
 # Unpack the packages directly so everything works on first boot. own-init
-# registers them with apk from /root/pkgs the first time it runs.
-mkdir -p "$S/root/pkgs"
+# registers them with apk from /usr/local/share/inkwell/pkgs the first time
+# it runs. They stay out of /root, which is the owner's and moves to the next
+# version with an update (inkwell-update carry).
+mkdir -p "$S/usr/local/share/inkwell/pkgs"
 for rp in $(python3 tools/apkdeps.py downloads/APKINDEX.main,downloads/APKINDEX.community $PKGS); do
     p=${rp#*/}
     if [ ! -f "$A/$p.apk" ]; then
         curl -sf --retry 3 -o "$A/$p.apk.part" "$MIRROR/${rp%%/*}/armv7/$p.apk"
         mv "$A/$p.apk.part" "$A/$p.apk"
     fi
-    cp "$A/$p.apk" "$S/root/pkgs/"
+    cp "$A/$p.apk" "$S/usr/local/share/inkwell/pkgs/"
     tar -xpzf "$A/$p.apk" -C "$S" --exclude '.SIGN*' --exclude '.PKGINFO' --exclude '.pre-*' --exclude '.post-*' --exclude '.trigger'
 done
 
@@ -47,6 +49,9 @@ cp -R src/rootfs/. "$S/" # "dir/." copies the contents with both BSD and GNU cp
 if [ "$RELEASE_TARGET" = pw4 ]; then touch "$S/etc/own/pw4-release"; fi
 # The release version, which inkwell-update compares with GitHub's releases.
 [ -n "${INKWELL_VERSION:-}" ] && echo "$INKWELL_VERSION" > "$S/etc/own/version"
+# The home screen's apps as released, so an update can tell the ones the
+# owner added from the ones a release dropped.
+cp "$S/etc/own/apps" "$S/etc/own/apps.release"
 mkdir -p "$S/root/.ssh" "$S/etc/dropbear" "$S/usr/share/fonts/inkwell" "$S/usr/local/games"
 # Your own SSH key (made by ./ssh.sh) and a fixed host key, so rebuilding the
 # image doesn't trip SSH's host key check. Release images set NO_KEYS=1 and
