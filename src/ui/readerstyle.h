@@ -30,7 +30,7 @@ static const struct { const char *name, *css; } MARGINS[] = {
     {"Normal", ""}, /* MuPDF's own, 3em 2em */
     {"Wide", "@page { margin: 3em 3.5em !important; }\n"},
 };
-static const struct { const char *name; float gamma; } WEIGHTS[] = {{"Normal", 1}, {"Dark", 1.6f}, {"Darker", 2.5f}};
+static const struct { const char *name; float gamma; } WEIGHTS[] = {{"Normal", 1}, {"Dark", 1.4f}, {"Darker", 1.8f}};
 static const int FLASHES[] = {0, 1, 2, 3, 4, 6, 8, 12, 16}; /* 0 is display.conf's interval */
 #define COUNT(a) (int)(sizeof a / sizeof *a)
 
