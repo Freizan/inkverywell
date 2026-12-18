@@ -5,12 +5,18 @@
  * which cuts a two-column paper into strips the width of the screen.
  * Comics (CBZ, CBT) have a Panels mode instead: each page is shown whole,
  * then panel by panel, each zoomed to fill the screen.
- * Tap the right of the page to go on, the left to go back and the top for
- * the menu (page slider, contents, bookmarks, font size or view). The power
+ * Tap the right of the page to go on, the left to go back, the top for the
+ * menu (page slider, contents, bookmarks, view, and Aa for the text and
+ * display settings) and the page number to flash the screen. The power
  * button puts the Kindle to sleep and wakes on the same page.
+ * Aa sets the font size, font, line spacing and margins of books that
+ * reflow, the weight of the text (all but comics) and how often the
+ * screen flashes. Font families copied into fonts on the Kindle's drive
+ * (TTF or OTF, named like Literata-BoldItalic.ttf) join the fonts to pick.
  * Usage: books           the library of /mnt/us/documents
  *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
 #include "ui.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <pty.h>
 #include <termios.h>
@@ -190,6 +196,14 @@ static int read_pgm(const char *path, image *im) {
  * levels, so shading comes out smooth instead of in bands. */
 static int blit_dither;
 
+/* The Weight setting: a curve that darkens the greys at the edges of
+ * letters, which makes thin type thicker on the panel. White paper and
+ * black ink stay as they are. */
+static unsigned char ink[256];
+static void ink_set(float gamma) {
+    for (int v = 0; v < 256; v++) ink[v] = (unsigned char)(255 * powf(v / 255.0f, gamma) + 0.5f);
+}
+
 /* Copies part of an image into the page at (dx, dy), clipped to the view. */
 static void blit(const image *im, int sx, int sy, int w, int h, int dx, int dy) {
     for (int j = 0; j < h; j++) {
@@ -198,7 +212,7 @@ static void blit(const image *im, int sx, int sy, int w, int h, int dx, int dy) 
         for (int i = 0; i < w; i++) {
             int x = dx + i, ix = sx + i;
             if (x < 0 || x >= W || ix < 0 || ix >= im->w) continue;
-            int v = im->px[iy * im->w + ix];
+            int v = ink[im->px[iy * im->w + ix]];
             fb[y * PITCH + x] = blit_dither ? shade(x, y, v) : v;
         }
     }
@@ -310,6 +324,144 @@ static void file_title(const char *path, char *out, int n) {
 static int marked(int page) {
     for (int i = 0; i < bk.nmarks; i++) if (bk.marks[i] == page) return i;
     return -1;
+}
+
+/* ---- the reader's style ----------------------------------------------------------- */
+
+/* Font, line spacing, margins and weight, the same for every book, and the
+ * page flash. MuPDF gets the first three as CSS in STYLE_CSS, which open
+ * passes to render.js. The defaults add no CSS, so a book looks as it
+ * did before these settings. */
+#define SETTINGS STATE_DIR "/settings.txt"
+#define STYLE_CSS "/tmp/inkwell.css"
+#define READER_FONTS "/mnt/us/fonts"
+#define INKWELL_FONTS "/usr/share/fonts/inkwell"
+
+/* A font family has a file for each of its styles that it comes with.
+ * MuPDF fakes the bold or italic of a style that has to borrow a file. */
+enum { REGULAR, BOLD, ITALIC, BOLD_ITALIC };
+static const char *const STYLE_NAMES[] = {"regular", "bold", "italic", "bolditalic"};
+typedef struct { char name[64], file[4][300]; } font_family;
+static font_family fonts[32];
+static int nfonts;
+
+static const char *const SPACINGS[] = {"Book's own", "1.2", "1.4", "1.6", "1.8"};
+static const struct { const char *name, *css; } MARGINS[] = {
+    {"Narrow", "@page { margin: 1.5em 1em !important; }\n"},
+    {"Normal", ""}, /* MuPDF's own, 3em 2em */
+    {"Wide", "@page { margin: 3em 3.5em !important; }\n"},
+};
+static const struct { const char *name; float gamma; } WEIGHTS[] = {{"Normal", 1}, {"Dark", 1.6f}, {"Darker", 2.5f}};
+static const int FLASHES[] = {0, 1, 2, 3, 4, 6, 8, 12, 16}; /* 0 is display.conf's interval */
+#define COUNT(a) (int)(sizeof a / sizeof *a)
+
+static struct { int font, spacing, margins, weight, flash; } style = {0, 0, 1, 0, 0};
+
+/* Adds a font file to its family. The family is the name before the first
+ * dash and the style is what follows, so Literata-BoldItalic.ttf is
+ * Literata in bold italic. A style named exactly takes the place of a near
+ * one, such as SemiBold for bold or Light for regular. */
+static void font_add(const char *dir, const char *file) {
+    const char *dot = strrchr(file, '.'), *dash = strchr(file, '-');
+    if (!dot || (strcasecmp(dot, ".ttf") && strcasecmp(dot, ".otf")) || strchr(file, '"')) return;
+    if (!dash || dash > dot) dash = dot;
+    char name[64], st[64];
+    int n = 0;
+    snprintf(name, sizeof name, "%.*s", (int)(dash - file), file);
+    for (const char *c = dash + 1; c < dot && n < (int)sizeof st - 1; c++) st[n++] = (char)tolower((unsigned char)*c);
+    st[n] = 0;
+    if (!name[0]) return;
+    int slot = (strstr(st, "bold") ? BOLD : REGULAR) | (strstr(st, "italic") || strstr(st, "oblique") ? ITALIC : 0);
+    int exact = !strcmp(st, STYLE_NAMES[slot]) || (slot == REGULAR && !n);
+    font_family *f = fonts;
+    while (f < fonts + nfonts && strcmp(f->name, name)) f++;
+    if (f == fonts + nfonts) {
+        if (nfonts == COUNT(fonts)) return;
+        snprintf(f->name, sizeof f->name, "%s", name);
+        nfonts++;
+    }
+    if (!f->file[slot][0] || exact) snprintf(f->file[slot], sizeof f->file[slot], "%s/%s", dir, file);
+}
+
+/* The file for a style, or the nearest one the family has: the same
+ * weight upright, then the same slant, then any. */
+static const char *font_file(const font_family *f, int slot) {
+    const int near[] = {slot, slot & BOLD, slot & ITALIC, REGULAR, BOLD, ITALIC, BOLD_ITALIC};
+    for (int i = 0; i < COUNT(near); i++) if (f->file[near[i]][0]) return f->file[near[i]];
+    return 0;
+}
+
+static int family_cmp(const void *a, const void *b) {
+    return strcasecmp(((const font_family *)a)->name, ((const font_family *)b)->name);
+}
+
+/* The fonts to pick from: the book's own, MuPDF's serif, Inkwell's Inter,
+ * then each family in dir, by name. */
+static void font_families_scan(const char *dir) {
+    memset(fonts, 0, sizeof fonts);
+    nfonts = 2;
+    snprintf(fonts[0].name, sizeof fonts[0].name, "Book's own");
+    snprintf(fonts[1].name, sizeof fonts[1].name, "Serif"); /* no file: MuPDF's own */
+    font_add(INKWELL_FONTS, "Inter-Regular.ttf");
+    font_add(INKWELL_FONTS, "Inter-SemiBold.ttf");
+    int first = nfonts;
+    DIR *d = opendir(dir);
+    struct dirent *de;
+    while (d && (de = readdir(d))) if (de->d_name[0] != '.') font_add(dir, de->d_name);
+    if (d) closedir(d);
+    qsort(fonts + first, nfonts - first, sizeof *fonts, family_cmp);
+}
+
+static void style_css(FILE *f) {
+    const font_family *ff = &fonts[style.font];
+    if (style.font) {
+        int own = font_file(ff, REGULAR) != 0; /* Serif has no file */
+        for (int s = 0; own && s < 4; s++)
+            fprintf(f, "@font-face { font-family: inkwell-text; font-weight: %s; font-style: %s; src: url(\"%s\"); }\n",
+                    s & BOLD ? "bold" : "normal", s & ITALIC ? "italic" : "normal", font_file(ff, s));
+        fprintf(f, "* { font-family: %s !important; }\npre, code, tt, kbd, samp { font-family: monospace !important; }\n",
+                own ? "inkwell-text" : "serif");
+    }
+    if (style.spacing) fprintf(f, "* { line-height: %s !important; }\n", SPACINGS[style.spacing]);
+    fputs(MARGINS[style.margins].css, f);
+}
+
+/* Writes the style for render.js and says where it is, or "" for none. */
+static const char *style_file(void) {
+    FILE *f = fopen(STYLE_CSS, "w");
+    if (!f) return "";
+    style_css(f);
+    return fclose(f) ? "" : STYLE_CSS;
+}
+
+static void settings_save(void) {
+    mkdir(STATE_DIR, 0755);
+    FILE *f = save_begin(SETTINGS);
+    if (!f) return;
+    fprintf(f, "font %s\nspacing %d\nmargins %d\nweight %d\nflash %d\n", fonts[style.font].name, style.spacing,
+            style.margins, style.weight, FLASHES[style.flash]);
+    save_end(f, SETTINGS, 0);
+}
+
+/* Reads the settings, after font_families_scan. A font that is gone, or a
+ * value out of range, keeps the first choice. */
+static void settings_load(const char *path) {
+    char line[200];
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0;
+        char *v = strchr(line, ' ');
+        if (!v) continue;
+        *v++ = 0;
+        int k = atoi(v);
+        if (!strcmp(line, "font")) { for (int i = 0; i < nfonts; i++) if (!strcmp(fonts[i].name, v)) style.font = i; }
+        else if (!strcmp(line, "spacing") && k >= 0 && k < COUNT(SPACINGS)) style.spacing = k;
+        else if (!strcmp(line, "margins") && k >= 0 && k < COUNT(MARGINS)) style.margins = k;
+        else if (!strcmp(line, "weight") && k >= 0 && k < COUNT(WEIGHTS)) style.weight = k;
+        else if (!strcmp(line, "flash")) { for (int i = 0; i < COUNT(FLASHES); i++) if (FLASHES[i] == k) style.flash = i; }
+    }
+    if (f) fclose(f);
+    flash_pages = FLASHES[style.flash];
 }
 
 /* ---- laying out a page ---------------------------------------------------------- */
@@ -544,6 +696,7 @@ static void draw_page(void) {
     } else {
         region p = parts[bk.part];
         blit_dither = bk.comic;
+        ink_set(bk.comic ? 1 : WEIGHTS[style.weight].gamma);
         if (bk.comic && bk.mode == 2) {
             blit_fit(&pg, p.x, p.y, p.w, p.h);
         } else {
@@ -655,7 +808,7 @@ static int show_marks(void) {
 /* ---- the menu --------------------------------------------------------------------- */
 
 #define MENU_Y (H - 330)
-static rect m_mark, m_slider, m_b[4];
+static rect m_mark, m_text, m_slider, m_b[4];
 static int m_nb;
 
 static void draw_menu(void) {
@@ -665,8 +818,10 @@ static void draw_menu(void) {
     ring(cx, cy, 34, 3, BLACK);
     line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
     line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
-    text_fit(&f_serif_bold, 56, bk.title, W - 330, t, sizeof t);
+    text_fit(&f_serif_bold, 56, bk.title, W - 470, t, sizeof t);
     text(&f_serif_bold, 56, back_btn.x + 110, 46, t, BLACK);
+    m_text = (rect){W - 280, 20, 130, 110};
+    text_center(&f_serif_bold, 56, m_text.x + m_text.w / 2, 46, "Aa", BLACK);
     m_mark = (rect){W - 140, 20, 110, 110};
     ribbon(W - 108, 40, marked(bk.page) >= 0);
     fill(0, HEADER_H - 2, W, 2, BLACK);
@@ -708,7 +863,7 @@ static int open_book(const char *path) {
     bk.comic = dot && (!strcasecmp(dot, ".cbz") || !strcasecmp(dot, ".cbt"));
     if (bk.comic && !bk.opened) bk.mode = 2; /* a new comic opens in Panels */
     int saved_pages = bk.pages;
-    if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d", path, W, VIEW_H, bk.em)) return -1;
+    if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", path, W, VIEW_H, bk.em, style_file())) return -1;
     bk.pages = field_int(r, 1);
     bk.reflow = field_int(r, 2);
     char title[200], author[120];
@@ -728,12 +883,15 @@ static int open_book(const char *path) {
     return 0;
 }
 
-static void relayout(int em_index) {
-    char r[128];
+/* Lays the book out again at font size em, and in the current style when
+ * restyle is set, which takes opening it again (see render.js). */
+static void relayout(int em, int restyle) {
+    char r[1200];
     int old = bk.pages ? bk.pages : 1;
     float frac = (float)bk.page / old;
-    bk.em = EMS[em_index];
-    if (ask(r, sizeof r, "layout\t%d\t%d\t%d", W, VIEW_H, bk.em)) {
+    bk.em = em;
+    if (restyle ? ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", bk.path, W, VIEW_H, bk.em, style_file())
+                : ask(r, sizeof r, "layout\t%d\t%d\t%d", W, VIEW_H, bk.em)) {
         bk.pages = field_int(r, 1);
         /* bookmarks keep their place in the book, not their page number */
         for (int i = 0; i < bk.nmarks; i++) bk.marks[i] = (int)((float)bk.marks[i] / old * bk.pages);
@@ -749,6 +907,98 @@ static int em_index(void) {
     int k = 0;
     for (int i = 0; i < NEMS; i++) if (EMS[i] <= bk.em) k = i;
     return k;
+}
+
+/* ---- Aa: text and display settings ------------------------------------------------ */
+
+typedef struct { const char *label; int *value, count; } setting;
+
+static void setting_text(const setting *s, int em, char *out, int n) {
+    int v = *s->value;
+    if (s->value == &style.font) snprintf(out, n, "%s", fonts[v].name);
+    else if (s->value == &style.spacing) snprintf(out, n, "%s", SPACINGS[v]);
+    else if (s->value == &style.margins) snprintf(out, n, "%s", MARGINS[v].name);
+    else if (s->value == &style.weight) snprintf(out, n, "%s", WEIGHTS[v].name);
+    else if (s->value == &style.flash) {
+        int saved = flash_pages, every;
+        flash_pages = FLASHES[v];
+        every = flash_every();
+        flash_pages = saved;
+        if (!v) snprintf(out, n, "Default, every %d", every);
+        else if (every == 1) snprintf(out, n, "Every page");
+        else snprintf(out, n, "Every %d pages", every);
+    } else snprintf(out, n, "%d", EMS[em]);
+}
+
+/* One row per setting, with < and > to step through its choices. The
+ * book is laid out again once, on Back, if its text changed. */
+static void text_settings(void) {
+    int em = em_index(), was_em = em, was_font = style.font, was_spacing = style.spacing, was_margins = style.margins;
+    setting rows[6];
+    int nr = 0;
+    if (bk.reflow) {
+        rows[nr++] = (setting){"Font size", &em, NEMS};
+        rows[nr++] = (setting){"Font", &style.font, nfonts};
+        rows[nr++] = (setting){"Line spacing", &style.spacing, COUNT(SPACINGS)};
+        rows[nr++] = (setting){"Margins", &style.margins, COUNT(MARGINS)};
+    }
+    if (!bk.comic) rows[nr++] = (setting){"Weight", &style.weight, COUNT(WEIGHTS)};
+    rows[nr++] = (setting){"Page flash", &style.flash, COUNT(FLASHES)};
+    rect less[6], more[6];
+    for (int i = 0; i < nr; i++) {
+        int y = LIST_Y + i * ROW_H;
+        less[i] = (rect){W - MARGIN - 230, y + 12, 100, 90};
+        more[i] = (rect){W - MARGIN - 100, y + 12, 100, 90};
+    }
+    int dirty_row = -1;
+    for (;;) {
+        header("Text");
+        for (int i = 0; i < nr; i++) {
+            int y = LIST_Y + i * ROW_H;
+            char v[80], fit[80];
+            text(&f_ui_bold, 36, MARGIN, y + 36, rows[i].label, BLACK);
+            setting_text(&rows[i], em, v, sizeof v);
+            text_fit(&f_ui, 32, v, W - 2 * MARGIN - 300 - 260, fit, sizeof fit);
+            text_right(&f_ui, 32, W - MARGIN - 260, y + 40, fit, 0x40);
+            pill(less[i], "<", 0);
+            pill(more[i], ">", 0);
+            fill(MARGIN, y + ROW_H - 2, W - 2 * MARGIN, 1, 0xB0);
+        }
+        if (!bk.reflow)
+            text(&f_ui, 28, MARGIN, LIST_Y + nr * ROW_H + 30, "Font, spacing and margins are for EPUB, MOBI, FB2 and text.", 0x50);
+        if (dirty_row < 0) flip();
+        else refresh(0, LIST_Y + dirty_row * ROW_H, W, ROW_H, WF_GC16, 0, 0);
+        dirty_row = -1;
+        while (dirty_row < 0) {
+            event e = input_wait(-1);
+            if (e.type == EV_POWER) { sleep_now(); continue; }
+            if (e.type == EV_DOWN) {
+                if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+                for (int i = 0; i < nr; i++) {
+                    if (hit(less[i], e.x, e.y)) press_on(less[i]);
+                    if (hit(more[i], e.x, e.y)) press_on(more[i]);
+                }
+                continue;
+            }
+            if (e.type != EV_TAP) continue;
+            press_forget();
+            if (hit(back_btn, e.x, e.y)) goto done;
+            for (int i = 0; i < nr; i++) {
+                int step = hit(less[i], e.x, e.y) ? -1 : hit(more[i], e.x, e.y) ? 1 : 0, v = *rows[i].value + step;
+                if (step && v >= 0 && v < rows[i].count) { *rows[i].value = v; dirty_row = i; }
+            }
+            if (dirty_row < 0) press_off();
+        }
+    }
+done:
+    flash_pages = FLASHES[style.flash];
+    settings_save();
+    int restyle = style.font != was_font || style.spacing != was_spacing || style.margins != was_margins;
+    if (bk.reflow && (restyle || em != was_em)) {
+        toast("Laying out the book...");
+        relayout(EMS[em], restyle);
+        save_state();
+    }
 }
 
 static void go(int page, int part) {
@@ -770,12 +1020,15 @@ static void read_book(void) {
         if (e.type == EV_POWER) { sleep_now(); continue; }
         if (menu && e.type == EV_DOWN) {
             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+            if (hit(m_text, e.x, e.y)) press_on(m_text);
             for (int i = 0; i < m_nb; i++) if (hit(m_b[i], e.x, e.y)) press_on(m_b[i]);
             continue;
         }
         if (e.type != EV_TAP) continue;
         if (!menu) {
-            if (e.y < 150) { /* the menu */
+            if (e.y >= VIEW_H) { /* the page number: clear the ghosting */
+                flip_flash();
+            } else if (e.y < 150) { /* the menu */
                 menu = 1;
                 draw_menu();
                 refresh(0, 0, W, H, WF_GC16, 0, 0);
@@ -791,6 +1044,14 @@ static void read_book(void) {
         }
         /* the menu is open */
         if (hit(back_btn, e.x, e.y)) { press_forget(); save_state(); return; }
+        if (hit(m_text, e.x, e.y)) {
+            press_forget();
+            text_settings();
+            menu = 0;
+            draw_page();
+            flip();
+            continue;
+        }
         if (hit(m_mark, e.x, e.y)) {
             int k = marked(bk.page);
             if (k >= 0) bk.marks[k] = bk.marks[--bk.nmarks];
@@ -821,7 +1082,7 @@ static void read_book(void) {
             int k = em_index() + (b == 0 ? -1 : 1);
             if (k < 0 || k >= NEMS) { draw_menu(); refresh(0, MENU_Y, W, H - MENU_Y, WF_GC16, 0, 0); continue; }
             toast("Laying out the book...");
-            relayout(k);
+            relayout(EMS[k], 0);
             save_state();
             draw_page();
             draw_menu();
@@ -917,6 +1178,8 @@ int main(int argc, char **argv) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
     signal(SIGPIPE, SIG_IGN);
+    font_families_scan(READER_FONTS);
+    settings_load(SETTINGS);
     helper_start();
     if (argc > 1) {
         if (argc > 2) title_hint = argv[2];

@@ -1,14 +1,18 @@
 // render.js: the page renderer behind Books and arXiv. It runs under
 // `mutool run` and keeps one document open, so turning a page doesn't
 // reload the file. One command per line on stdin, fields split by tabs:
-//   open <path> <w> <h> <em>   ok <pages> <reflowable> <title> <author>
+//   open <path> <w> <h> <em> [css file]  ok <pages> <reflowable> <title> <author>
 //   layout <w> <h> <em>        ok <pages>        (reflowable documents only)
 //   bounds <page>              ok <w> <h>        (in points)
 //   render <page> <scale> <out.pgm>  ok <w> <h>  (grey, white background)
 //   text <page>                ok <the first words on the page>
 //   outline                    o <depth> <page> <title> per entry, then ok
 // Anything that fails answers err and a message.
-setUserCSS("body { margin: 0.4em 0 !important; } p { text-align: justify; hyphens: auto; }", true);
+// The css file holds the reader's style (font, spacing, margins), added to
+// the base below. It is a file because readline keeps only 255 characters
+// of a line. MuPDF keeps chapters it has already styled, so a new style
+// takes a new open, not a layout.
+var BASE_CSS = "body { margin: 0.4em 0 !important; } p { text-align: justify; hyphens: auto; }";
 
 var doc = null;
 
@@ -33,6 +37,7 @@ for (;;) {
     var f = String(line).split("\t");
     try {
         if (f[0] === "open") {
+            setUserCSS(BASE_CSS + (f[5] ? readFile(f[5]).asString() : ""), true);
             doc = Document.openDocument(f[1]);
             var reflow = doc.isReflowable();
             if (reflow) doc.layout(+f[2], +f[3], +f[4]);

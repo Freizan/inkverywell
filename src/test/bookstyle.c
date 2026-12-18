@@ -1,0 +1,107 @@
+/* Host regression test for Books' reader style: font files grouped into
+ * families by name, the nearest file for a missing style, the CSS sent to
+ * MuPDF, and settings.txt read back. Usage: bookstyle <scratch dir> */
+#define _GNU_SOURCE
+#define main books_main
+#include "../ui/books.c"
+#undef main
+
+static unsigned checks;
+static void check(int ok, const char *what) {
+    ++checks;
+    if (!ok) { fprintf(stderr, "FAIL: %s\n", what); exit(1); }
+}
+
+static void touch(const char *dir, const char *name) {
+    char p[600];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    FILE *f = fopen(p, "w");
+    if (f) fclose(f);
+}
+
+static int family(const char *name) {
+    for (int i = 0; i < nfonts; i++) if (!strcmp(fonts[i].name, name)) return i;
+    return -1;
+}
+
+static int ends(const char *s, const char *tail) {
+    size_t a = s ? strlen(s) : 0, b = strlen(tail);
+    return a >= b && !strcmp(s + a - b, tail);
+}
+
+static char *css(void) {
+    static char buf[4096];
+    FILE *f = fmemopen(buf, sizeof buf, "w");
+    style_css(f);
+    fclose(f);
+    return buf;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    const char *dir = argv[1];
+    const char *files[] = {"Literata-SemiBold.ttf", "Literata-Regular.ttf", "Literata-Bold.ttf", "Literata-Italic.otf",
+                           "Gentium.TTF", "Lexend-Light.ttf", "notes.txt", "Bad\"Name-Regular.ttf"};
+    for (int i = 0; i < COUNT(files); i++) touch(dir, files[i]);
+    font_families_scan(dir);
+
+    check(nfonts == 6, "Book's own, Serif, Inter, Gentium, Lexend, Literata");
+    check(!strcmp(fonts[0].name, "Book's own") && !strcmp(fonts[1].name, "Serif") && !strcmp(fonts[2].name, "Inter"),
+          "the built-in choices come first");
+    check(family("Gentium") == 3 && family("Lexend") == 4 && family("Literata") == 5, "the drive's families by name");
+    const font_family *lit = &fonts[family("Literata")], *inter = &fonts[2], *lex = &fonts[family("Lexend")];
+    check(ends(font_file(lit, BOLD), "/Literata-Bold.ttf"), "Bold wins over SemiBold");
+    font_add(dir, "Literata-SemiBold.ttf"); /* readdir's order is not fixed, so both orders again */
+    check(ends(font_file(lit, BOLD), "/Literata-Bold.ttf"), "SemiBold after Bold keeps Bold");
+    font_add(dir, "Merri-SemiBold.ttf");
+    font_add(dir, "Merri-Bold.ttf");
+    check(ends(font_file(&fonts[family("Merri")], BOLD), "/Merri-Bold.ttf"), "Bold after SemiBold replaces it");
+    check(ends(font_file(lit, ITALIC), "/Literata-Italic.otf"), "OTF files count");
+    check(ends(font_file(lit, BOLD_ITALIC), "/Literata-Bold.ttf"), "no bold italic: the bold");
+    check(ends(font_file(inter, BOLD), "/Inter-SemiBold.ttf"), "Inter's bold is its SemiBold");
+    check(ends(font_file(lex, BOLD), "/Lexend-Light.ttf"), "a single Light file serves every style");
+    check(ends(font_file(&fonts[family("Gentium")], REGULAR), "/Gentium.TTF"), "a file without a dash is regular");
+    check(!font_file(&fonts[1], REGULAR), "Serif has no file");
+
+    check(!css()[0], "the defaults add no CSS");
+    style.font = family("Literata");
+    style.spacing = 3;
+    style.margins = 0;
+    char *c = css();
+    check(strstr(c, "font-weight: bold; font-style: italic; src: url(\"") && strstr(c, "/Literata-Bold.ttf\"); }"),
+          "a font face for each style");
+    check(strstr(c, "* { font-family: inkwell-text !important; }") != 0, "the font replaces the book's");
+    check(strstr(c, "pre, code, tt, kbd, samp { font-family: monospace !important; }") != 0, "code stays monospace");
+    check(strstr(c, "line-height: 1.6 !important") != 0, "line spacing");
+    check(strstr(c, "@page { margin: 1.5em 1em !important; }") != 0, "narrow margins");
+    style.font = 1;
+    c = css();
+    check(!strstr(c, "@font-face") && strstr(c, "font-family: serif !important"), "Serif uses MuPDF's own");
+
+    char conf[600];
+    snprintf(conf, sizeof conf, "%s/settings.txt", dir);
+    FILE *f = fopen(conf, "w");
+    fputs("font Literata\nspacing 9\nmargins 2\nweight 1\nflash 4\nbogus\n", f);
+    fclose(f);
+    style.font = style.spacing = style.weight = style.flash = 0;
+    style.margins = 1;
+    settings_load(conf);
+    check(style.font == family("Literata"), "the font by name");
+    check(style.spacing == 0, "a value out of range keeps the default");
+    check(style.margins == 2 && style.weight == 1, "margins and weight");
+    check(FLASHES[style.flash] == 4 && flash_pages == 4 && flash_every() == 4, "the page flash overrides display.conf");
+
+    f = fopen(conf, "w");
+    fputs("font Gone\nflash 5\n", f);
+    fclose(f);
+    style.font = 0;
+    settings_load(conf);
+    check(style.font == 0, "a font that is gone keeps the book's own");
+    check(FLASHES[style.flash] == 4, "an interval not on the list is ignored");
+
+    ink_set(WEIGHTS[2].gamma);
+    check(ink[0] == 0 && ink[255] == 255 && ink[128] < 128 && ink[200] < 200, "weight darkens greys, not paper or ink");
+
+    printf("PASS book style: %u checks\n", checks);
+    return 0;
+}

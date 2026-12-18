@@ -205,10 +205,13 @@ static void wait_last_update(void) {
 
 /* How many screens of partial updates come between full flashes: 6 on the
  * PW4 and 8 on the PW3, or full_refresh_pages = N in linux/display.conf on
- * the Kindle's drive (1 flashes every page). */
+ * the Kindle's drive (1 flashes every page). An app can set its own
+ * interval in flash_pages (Books' Page flash setting); 0 keeps this one. */
 #define DISPLAY_CONF "/mnt/us/linux/display.conf"
+static int flash_pages;
 static int flash_every(void) {
     static int every;
+    if (flash_pages) return flash_pages;
     if (every) return every;
     every = board_pw4() ? 6 : 8;
     FILE *f = fopen(DISPLAY_CONF, "r");
