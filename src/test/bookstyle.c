@@ -41,20 +41,36 @@ int main(int argc, char **argv) {
     if (argc < 2) return 2;
     const char *dir = argv[1];
     const char *files[] = {"Literata-SemiBold.ttf", "Literata-Regular.ttf", "Literata-Bold.ttf", "Literata-Italic.otf",
-                           "Gentium.TTF", "Lexend-Light.ttf", "notes.txt", "Bad\"Name-Regular.ttf"};
+                           "Gentium.TTF", "Lexend-Light.ttf", "notes.txt", "Bad\"Name-Regular.ttf",
+                           "Lora[wght].ttf", "Lora-Italic[wght].ttf"};
     for (int i = 0; i < COUNT(files); i++) touch(dir, files[i]);
+    /* the stock Kindle reader's layout: a folder per family */
+    char sub[600];
+    snprintf(sub, sizeof sub, "%s/EB Garamond", dir);
+    mkdir(sub, 0755);
+    touch(sub, "EBGaramond[wght].ttf");
+    touch(sub, "EBGaramond-Italic[wght].ttf");
+    touch(sub, "OFL.txt");
     font_families_scan(dir);
 
-    check(nfonts == 6, "Book's own, Serif, Inter, Gentium, Lexend, Literata");
+    check(nfonts == 8, "Book's own, Serif, Inter, EB Garamond, Gentium, Lexend, Literata, Lora");
     check(!strcmp(fonts[0].name, "Book's own") && !strcmp(fonts[1].name, "Serif") && !strcmp(fonts[2].name, "Inter"),
           "the built-in choices come first");
-    check(family("Gentium") == 3 && family("Lexend") == 4 && family("Literata") == 5, "the drive's families by name");
+    check(family("EB Garamond") == 3 && family("Gentium") == 4 && family("Lexend") == 5 && family("Literata") == 6 &&
+              family("Lora") == 7,
+          "the drive's families by name");
+    const font_family *eb = &fonts[family("EB Garamond")], *lora = &fonts[family("Lora")];
+    check(ends(font_file(eb, REGULAR), "/EB Garamond/EBGaramond[wght].ttf") &&
+              ends(font_file(eb, ITALIC), "/EB Garamond/EBGaramond-Italic[wght].ttf"),
+          "a folder is one family named after it");
+    check(ends(font_file(lora, REGULAR), "/Lora[wght].ttf") && ends(font_file(lora, BOLD_ITALIC), "/Lora-Italic[wght].ttf"),
+          "a variable font's axes are not part of its name");
     const font_family *lit = &fonts[family("Literata")], *inter = &fonts[2], *lex = &fonts[family("Lexend")];
     check(ends(font_file(lit, BOLD), "/Literata-Bold.ttf"), "Bold wins over SemiBold");
-    font_add(dir, "Literata-SemiBold.ttf"); /* readdir's order is not fixed, so both orders again */
+    font_add(dir, "Literata-SemiBold.ttf", 0); /* readdir's order is not fixed, so both orders again */
     check(ends(font_file(lit, BOLD), "/Literata-Bold.ttf"), "SemiBold after Bold keeps Bold");
-    font_add(dir, "Merri-SemiBold.ttf");
-    font_add(dir, "Merri-Bold.ttf");
+    font_add(dir, "Merri-SemiBold.ttf", 0);
+    font_add(dir, "Merri-Bold.ttf", 0);
     check(ends(font_file(&fonts[family("Merri")], BOLD), "/Merri-Bold.ttf"), "Bold after SemiBold replaces it");
     check(ends(font_file(lit, ITALIC), "/Literata-Italic.otf"), "OTF files count");
     check(ends(font_file(lit, BOLD_ITALIC), "/Literata-Bold.ttf"), "no bold italic: the bold");

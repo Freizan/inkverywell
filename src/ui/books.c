@@ -11,8 +11,9 @@
  * button puts the Kindle to sleep and wakes on the same page.
  * Aa sets the font size, font, line spacing and margins of books that
  * reflow, the weight of the text (all but comics) and how often the
- * screen flashes. Font families copied into fonts on the Kindle's drive
- * (TTF or OTF, named like Literata-BoldItalic.ttf) join the fonts to pick.
+ * screen flashes. Font families in fonts on the Kindle's drive (TTF or
+ * OTF, a folder per family as the stock reader keeps them, or loose files
+ * named like Literata-BoldItalic.ttf) join the fonts to pick.
  * Usage: books           the library of /mnt/us/documents
  *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
 #include "ui.h"

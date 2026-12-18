@@ -36,18 +36,20 @@ static const int FLASHES[] = {0, 1, 2, 3, 4, 6, 8, 12, 16}; /* 0 is display.conf
 
 static struct { int font, spacing, margins, weight, flash; } style = {0, 0, 1, 0, 0};
 
-/* Adds a font file to its family. The family is the name before the first
- * dash and the style is what follows, so Literata-BoldItalic.ttf is
- * Literata in bold italic. A style named exactly takes the place of a near
- * one, such as SemiBold for bold or Light for regular. */
-static void font_add(const char *dir, const char *file) {
-    const char *dot = strrchr(file, '.'), *dash = strchr(file, '-');
-    if (!dot || (strcasecmp(dot, ".ttf") && strcasecmp(dot, ".otf")) || strchr(file, '"')) return;
-    if (!dash || dash > dot) dash = dot;
+/* Adds a font file to a family: the one named, or else the name before the
+ * first dash. The style is what follows the dash, so Literata-BoldItalic.ttf
+ * is Literata in bold italic. The axes of a variable font, such as
+ * [opsz,wght] in Literata-Italic[opsz,wght].ttf, are not part of either. A
+ * style named exactly takes the place of a near one, such as SemiBold for
+ * bold or Light for regular. */
+static void font_add(const char *dir, const char *file, const char *family) {
+    const char *dot = strrchr(file, '.'), *end = file + strcspn(file, "-[.");
+    if (!dot || (strcasecmp(dot, ".ttf") && strcasecmp(dot, ".otf")) || strchr(dir, '"') || strchr(file, '"')) return;
     char name[64], st[64];
     int n = 0;
-    snprintf(name, sizeof name, "%.*s", (int)(dash - file), file);
-    for (const char *c = dash + 1; c < dot && n < (int)sizeof st - 1; c++) st[n++] = (char)tolower((unsigned char)*c);
+    snprintf(name, sizeof name, "%.*s", (int)(end - file), file);
+    if (family) snprintf(name, sizeof name, "%s", family);
+    for (const char *c = end + (*end == '-'); c < dot && *c != '[' && n < (int)sizeof st - 1; c++) st[n++] = (char)tolower((unsigned char)*c);
     st[n] = 0;
     if (!name[0]) return;
     int slot = (strstr(st, "bold") ? BOLD : REGULAR) | (strstr(st, "italic") || strstr(st, "oblique") ? ITALIC : 0);
@@ -75,18 +77,28 @@ static int family_cmp(const void *a, const void *b) {
 }
 
 /* The fonts to pick from: the book's own, MuPDF's serif, Inkwell's Inter,
- * then each family in dir, by name. */
+ * then each family in dir, by name. A folder in dir is one family named
+ * after it, as the stock Kindle reader keeps its fonts in /mnt/us/fonts. */
 static void font_families_scan(const char *dir) {
     memset(fonts, 0, sizeof fonts);
     nfonts = 2;
     snprintf(fonts[0].name, sizeof fonts[0].name, "Book's own");
     snprintf(fonts[1].name, sizeof fonts[1].name, "Serif"); /* no file: MuPDF's own */
-    font_add(INKWELL_FONTS, "Inter-Regular.ttf");
-    font_add(INKWELL_FONTS, "Inter-SemiBold.ttf");
+    font_add(INKWELL_FONTS, "Inter-Regular.ttf", 0);
+    font_add(INKWELL_FONTS, "Inter-SemiBold.ttf", 0);
     int first = nfonts;
     DIR *d = opendir(dir);
     struct dirent *de;
-    while (d && (de = readdir(d))) if (de->d_name[0] != '.') font_add(dir, de->d_name);
+    while (d && (de = readdir(d))) {
+        if (de->d_name[0] == '.') continue;
+        char sub[300];
+        snprintf(sub, sizeof sub, "%s/%s", dir, de->d_name);
+        DIR *fd = opendir(sub);
+        struct dirent *fe;
+        if (!fd) font_add(dir, de->d_name, 0);
+        while (fd && (fe = readdir(fd))) if (fe->d_name[0] != '.') font_add(sub, fe->d_name, de->d_name);
+        if (fd) closedir(fd);
+    }
     if (d) closedir(d);
     qsort(fonts + first, nfonts - first, sizeof *fonts, family_cmp);
 }
