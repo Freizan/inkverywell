@@ -9,6 +9,8 @@ A=downloads/alpine
 S=out/rootfs-stage
 IMG=out/alpine.img
 SIZE="${SIZE:-1G}"
+RELEASE_TARGET=${RELEASE_TARGET:-common}
+case "$RELEASE_TARGET" in common|pw4) ;; *) echo "Unknown release target: $RELEASE_TARGET" >&2; exit 1 ;; esac
 # Homebrew keeps e2fsprogs out of PATH. TZ_NAME sets the default time zone,
 # which a "timezone" file on the Kindle overrides at boot.
 e2() { for d in /opt/homebrew/opt/e2fsprogs/sbin /usr/local/opt/e2fsprogs/sbin /usr/sbin /sbin; do [ -x "$d/$1" ] && { echo "$d/$1"; return; }; done; echo "$1"; }
@@ -42,6 +44,7 @@ for rp in $(python3 tools/apkdeps.py downloads/APKINDEX.main,downloads/APKINDEX.
 done
 
 cp -R src/rootfs/. "$S/" # "dir/." copies the contents with both BSD and GNU cp
+if [ "$RELEASE_TARGET" = pw4 ]; then touch "$S/etc/own/pw4-release"; fi
 mkdir -p "$S/root/.ssh" "$S/etc/dropbear" "$S/usr/share/fonts/inkwell" "$S/usr/local/games"
 # Your own SSH key (made by ./ssh.sh) and a fixed host key, so rebuilding the
 # image doesn't trip SSH's host key check. Release images set NO_KEYS=1 and

@@ -1,4 +1,4 @@
-For a jailbroken Kindle Paperwhite 3 or 4. The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of free space on the Kindle.
+The zip holds two folders, `linux` and `documents`. It needs about 1.5 GB of free space on the Kindle. Check the model listed in the release title before installing.
 
 **Install for the first time**
 

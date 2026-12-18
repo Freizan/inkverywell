@@ -80,5 +80,20 @@ jobs:
         run: |
           cd dist && sha256sum "Inkwell-$V.zip" > SHA256SUMS && cd ..
           case "$V" in *-*) PRE=--prerelease ;; *) PRE= ;; esac
-          gh release create "v$V" dist/* --target "$GITHUB_SHA" --title "Inkwell $V" \
-            --notes-file .github/release-notes.md $PRE
+          case "$(cat release-target)" in
+            common)
+              TITLE="Inkwell $V — Common (PW3/PW4)"
+              printf '%s\n\n' 'Common edition for Paperwhite 3 and 4. Adds reading typography, dictionaries, highlights and notes. New display policies are reserved for the PW4 edition. The final image has not been boot-tested on hardware.' > /tmp/inkwell-notes.md
+              LATEST=--latest
+              ;;
+            pw4)
+              TITLE="Inkwell $V — Paperwhite 4"
+              printf '%s\n\n' 'Paperwhite 4 edition only. Includes the common reading features, landscape reading, improved refresh scheduling and typing, and configurable full flashes. Contributors exercised these features on PW4 firmware 5.18.1; the final image has not been boot-tested. Wi-Fi recovery after suspend remains an open issue (#23).' > /tmp/inkwell-notes.md
+              LATEST=--latest=false
+              ;;
+            *) exit 1 ;;
+          esac
+          if [ -n "$PRE" ]; then LATEST=--latest=false; fi
+          cat .github/release-notes.md >> /tmp/inkwell-notes.md
+          gh release create "v$V" dist/* --target "$GITHUB_SHA" --title "$TITLE" \
+            --notes-file /tmp/inkwell-notes.md $PRE $LATEST

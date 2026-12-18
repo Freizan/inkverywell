@@ -62,6 +62,20 @@ if ! mounted $R; then
     e2fsck -p "$IMG"
     mount -o loop,noatime -t ext3 "$IMG" $R || { echo "mount failed"; rearm; exit 1; }
 fi
+# A PW4 release must never start its apps on another board. Check the
+# image's marker before binding host filesystems or changing any drivers.
+PW4=0
+if [ -r /proc/device-tree/compatible ]; then
+    tr '\0' ' ' < /proc/device-tree/compatible | grep -q imx6sll && PW4=1
+fi
+if [ -f "$R/etc/own/pw4-release" ] && [ "$PW4" = 0 ]; then
+    echo "PW4-only release: returning to the stock Kindle UI"
+    # Keep BOOT_OWN.trying disarmed. A mounted image must never coexist with
+    # the stock USB drive, so reboot if releasing the loop fails.
+    release && exit 0
+    reboot
+    exit 1
+fi
 for m in dev dev/pts proc sys; do mounted "$R/$m" || mount -o bind "/$m" "$R/$m"; done
 mkdir -p $R/mnt/us
 mounted $R/mnt/us || mount -o bind /mnt/base-us $R/mnt/us
@@ -73,8 +87,6 @@ mounted $R/mnt/us || mount -o bind /mnt/base-us $R/mnt/us
 # platform_variables, which Amazon's own boot scripts read too. Only the PW4
 # reads it, so the PW3 keeps loading exactly the drivers it always has. The
 # PW3's kernel has no device tree, and the PW4's names the i.MX6SLL.
-PW4=0
-tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null | grep -q imx6sll && PW4=1
 wifim_START_CMD_wifi= BOARD_ID_PRODUCT= BOARD_STALL=
 [ $PW4 = 1 ] && eval "$(grep -E '^(wifim_START_CMD_wifi|BOARD_ID_PRODUCT|BOARD_STALL)=' /etc/sysconfig/platform_variables 2>/dev/null)"
 USB_DRIVE=$(lsmod | awk '$1 == "g_file_storage" || $1 == "g_mass_storage" {print $1; exit}')
