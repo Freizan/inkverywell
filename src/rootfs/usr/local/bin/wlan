@@ -4,7 +4,7 @@
 # (bcmdhd) does not come back from a suspend with its driver loaded, and
 # only a reboot frees it, so on the PW4 the driver goes too, with the stop
 # and start commands from the firmware's platform_variables, as Amazon's
-# own wifim job does. The PW3 keeps its driver loaded, as before.
+# own wifim job does. The PW3 uses its original networking path.
 # wpa_supplicant saves joined networks back to linux/wifi.conf.
 # Usage: wlan up | down
 U=/mnt/us/linux
@@ -14,30 +14,57 @@ DHCP_PID=/run/udhcpc.wlan0.pid
 case "$1" in up | down) ;; *) echo "usage: wlan up|down" >&2; exit 2 ;; esac
 exec >>/var/log/own.log 2>&1
 
+[ -r /proc/device-tree/compatible ] && tr '\0' ' ' < /proc/device-tree/compatible | grep -q imx6sll || exit 0
 wifim_START_CMD_wifi= wifim_STOP_CMD=
-tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null | grep -q imx6sll &&
-    eval "$(grep -E '^(wifim_START_CMD_wifi|wifim_STOP_CMD)=' /proc/1/root/etc/sysconfig/platform_variables 2>/dev/null)"
+eval "$(grep -E '^(wifim_START_CMD_wifi|wifim_STOP_CMD)=' /proc/1/root/etc/sysconfig/platform_variables 2>/dev/null)"
 
-# Kills a daemon from its pid file and waits up to 5 s for it to go, so the
-# driver is no longer in use when it unloads.
+# Serialize boot/resume with the next suspend, even though up runs in the
+# background. /run is tmpfs, so a reboot never retains this lock.
+LOCK=/run/wlan.lock
+locked=0
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    if mkdir "$LOCK" 2>/dev/null; then locked=1; break; fi
+    sleep 1
+done
+[ "$locked" = 1 ] || { echo "wlan $1: busy"; exit 1; }
+
+# Validate a PID file before signalling any process. Keep a live daemon's
+# PID file if it fails to stop, and never unload a driver still in use.
+pid_running() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" -gt 1 ] 2>/dev/null && kill -0 "$1" 2>/dev/null &&
+        [ "$(cat "/proc/$1/comm" 2>/dev/null)" = "$2" ]
+}
+
+running() {
+    [ -f "$1" ] && pid_running "$(cat "$1")" "$2"
+}
+
 stop() {
     [ -f "$1" ] || return 0
     p=$(cat "$1")
-    kill "$p" 2>/dev/null
-    for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
+    if pid_running "$p" "$2"; then
+        kill "$p" 2>/dev/null
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            pid_running "$p" "$2" || break
+            sleep 0.5
+        done
+        if pid_running "$p" "$2"; then echo "wlan down: $2 still running"; return 1; fi
+    fi
     rm -f "$1"
 }
 
 down() {
-    stop $DHCP_PID
-    stop $WPA_PID
-    [ -n "$wifim_STOP_CMD" ] && kindle $wifim_STOP_CMD
+    [ -n "$wifim_STOP_CMD" ] && [ -n "$wifim_START_CMD_wifi" ] || { echo "wlan down: missing firmware commands"; return 1; }
+    stop "$DHCP_PID" udhcpc || return 1
+    stop "$WPA_PID" wpa_supplicant || return 1
+    if lsmod | grep -q '^bcmdhd '; then kindle $wifim_STOP_CMD || return 1; fi
     echo "wlan down"
 }
 
 up() {
     if [ -n "$wifim_START_CMD_wifi" ] && ! lsmod | grep -q '^bcmdhd '; then
-        kindle $wifim_START_CMD_wifi
+        kindle $wifim_START_CMD_wifi || return 1
         # wlan0 registers a moment after the module loads.
         for i in 1 2 3 4 5 6 7 8 9 10; do [ -d /sys/class/net/wlan0 ] && break; sleep 0.5; done
     fi
@@ -45,11 +72,27 @@ up() {
     [ -f $WIFI ] || printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' > $WIFI
     grep -q '^ctrl_interface=' $WIFI || sed -i '1i ctrl_interface=/run/wpa_supplicant' $WIFI
     grep -q '^update_config=' $WIFI || sed -i '1a update_config=1' $WIFI
-    wpa_supplicant -B -i wlan0 -D nl80211 -c $WIFI -P $WPA_PID
+    if ! running "$WPA_PID" wpa_supplicant; then
+        rm -f "$WPA_PID"
+        wpa_supplicant -B -i wlan0 -D nl80211 -c "$WIFI" -P "$WPA_PID" || return 1
+    fi
     [ -f $U/wifi.off ] && wpa_cli -p /run/wpa_supplicant -i wlan0 disconnect >/dev/null
-    udhcpc -i wlan0 -b -S -p $DHCP_PID
+    if ! running "$DHCP_PID" udhcpc; then
+        rm -f "$DHCP_PID"
+        udhcpc -i wlan0 -b -S -p "$DHCP_PID" || return 1
+    fi
     echo "wlan up"
 }
 
-# "up" returns at once, so neither boot nor a wake waits for an address.
-if [ "$1" = up ]; then up & else down; fi
+# Transfer the lock to the background worker for up. A failed operation
+# releases it too, so a later suspend can retry.
+run_locked() {
+    trap 'rmdir "$LOCK"' EXIT
+    trap 'exit 1' HUP INT TERM
+    "$1"
+    result=$?
+    rmdir "$LOCK"
+    trap - EXIT
+    return "$result"
+}
+if [ "$1" = up ]; then run_locked up & else run_locked down; fi

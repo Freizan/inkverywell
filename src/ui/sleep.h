@@ -78,7 +78,7 @@ static int draw_dashboard_sleep(void) {
 }
 
 /* Runs wlan up or down and waits for it ("up" returns at once). */
-static void wlan(const char *arg) {
+static int wlan(const char *arg) {
     pid_t pid = fork();
     if (pid == 0) {
         int null = open("/dev/null", O_RDONLY);
@@ -89,7 +89,8 @@ static void wlan(const char *arg) {
         execl("/usr/local/bin/wlan", "wlan", arg, (char *)0);
         _exit(127);
     }
-    if (pid > 0) waitpid(pid, 0, 0);
+    int st;
+    return pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
 static int stay_awake(void) {
@@ -125,12 +126,14 @@ static void sleep_now(void) {
         /* Returns once the power button wakes us. The kernel can refuse
          * (a driver busy, or the USB cable in), and the write then fails
          * at once: stay on the sleep screen until the button instead of
-         * waking straight back up. Wi-Fi goes down first: see wlan. */
-        wlan("down");
-        int ok = (f = fopen("/sys/power/state", "w")) != 0;
+         * waking straight back up. On PW4, suspend only after its Wi-Fi
+         * driver has stopped, since leaving it loaded can break recovery. */
+        int pw4 = board_pw4();
+        int ok = !pw4 || wlan("down");
+        if (ok) ok = (f = fopen("/sys/power/state", "w")) != 0;
         if (ok) { ok = fputs("mem\n", f) >= 0; ok = (fclose(f) == 0) && ok; }
         if (!ok && keys) wait_for_power();
-        wlan("up");
+        if (pw4) wlan("up");
     }
     if (light >= 0 && (f = fopen(SLEEP_LIGHT, "w"))) { fprintf(f, "%d\n", light); fclose(f); }
     unsnap(&page);
