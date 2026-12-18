@@ -381,6 +381,19 @@ static int dict_forms(const char *word, char forms[][WORD_MAX], int max) {
     return n;
 }
 
+/* Drops the lines at the start of text that only repeat the headword
+ * (WordNet repeats it twice), since the card shows it above. An entry that
+ * is nothing but the headword is kept. */
+static void drop_headword(char *text, const char *head) {
+    size_t n = strlen(head);
+    char *p = text;
+    while (!strncasecmp(p, head, n) && (p[n] == '\n' || !p[n])) {
+        p += n;
+        while (*p == '\n') p++;
+    }
+    if (*p) memmove(text, p, strlen(p) + 1);
+}
+
 /* Looks a word from a page up in every dictionary. Fills out with the
  * entries for the first of its forms that any dictionary has and returns
  * how many; free them with definitions_free. */
@@ -398,6 +411,7 @@ static int dict_lookup(const char *text, definition *out, int max) {
             def->text = data ? entry_text(dicts[i].types, data, size) : 0;
             free(data);
             if (!def->text) continue;
+            drop_headword(def->text, def->head);
             snprintf(def->dict, sizeof def->dict, "%s", dicts[i].name);
             n++;
         }

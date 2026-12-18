@@ -85,9 +85,10 @@ static void fixtures(void) {
     FILE *idx = create("en/alpha.idx");
     data_n = 0;
     const char *e1 = "<b>run</b><br>to move fast &amp; far", *e2 = "<p>first</p>\n<p>caf&#233; second</p>", *e3 = "a large town",
-               *e4 = "a domestic animal";
+               *e4 = "<k>dog</k><br>Dog<br><br>a domestic animal; dogged";
     entry(idx, 4, "city", e3, strlen(e3));
     entry(idx, 4, "dog", e4, strlen(e4));
+    entry(idx, 4, "echo", "<b>echo</b>", 11);
     entry(idx, 4, "Run", e1, strlen(e1));
     entry(idx, 4, "run", e2, strlen(e2));
     fclose(idx);
@@ -140,15 +141,19 @@ static void test_dictionaries(void) {
     definitions_free(d, n);
 
     n = dict_lookup("RUN", d, DICT_MAX);
-    check(n == 2 && !strcmp(d[0].head, "Run") && !strcmp(d[0].text, "run\nto move fast & far"),
-          "no exact entry: the first one in any case; <br> and &amp;");
+    check(n == 2 && !strcmp(d[0].head, "Run") && !strcmp(d[0].text, "to move fast & far"),
+          "no exact entry: the first one in any case; <br> and &amp;; the headword line dropped");
     definitions_free(d, n);
 
     n = dict_lookup("\xE2\x80\x9C" "Cities," "\xE2\x80\x9D", d, DICT_MAX);
     check(n == 1 && !strcmp(d[0].text, "a large town"), "quotes and a comma dropped, cities to city");
     definitions_free(d, n);
     n = dict_lookup("dog\xE2\x80\x99s.", d, DICT_MAX);
-    check(n == 1 && !strcmp(d[0].head, "dog"), "a curly 's and a full stop");
+    check(n == 1 && !strcmp(d[0].head, "dog") && !strcmp(d[0].text, "a domestic animal; dogged"),
+          "a curly 's and a full stop; every line that only repeats the headword dropped, as WordNet has them");
+    definitions_free(d, n);
+    n = dict_lookup("echo", d, DICT_MAX);
+    check(n == 1 && !strcmp(d[0].text, "echo"), "an entry that is only the headword keeps it");
     definitions_free(d, n);
     n = dict_lookup("running", d, DICT_MAX);
     check(n == 2 && !strcmp(d[0].head, "run"), "running to run");
