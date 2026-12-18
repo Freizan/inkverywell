@@ -257,7 +257,14 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
     for (;;) {
         event e = input_wait(dirty ? 600 : -1);
         if (e.type == EV_NONE) {
-            if (dirty) { refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GL16, 0, 0); dirty = 0; }
+            if (dirty) {
+                field_draw(buf, secret, shown); /* in grey again, over the black-and-white frame */
+                /* The PW4's partial grey update (REAGL) left the letters faint
+                 * after A2, so there the field alone flashes instead. */
+                if (board_pw4()) refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GC16, 1, 0);
+                else refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GL16, 0, 0);
+                dirty = 0;
+            }
             continue;
         }
         if (e.type == EV_DOWN) {
@@ -287,6 +294,10 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
             buf[len + 1] = 0;
         }
         field_draw(buf, secret, shown);
+        /* A2 needs a black-and-white target. On the PW4 the text's grey
+         * edges left the typed letters faint, even after the grey redraw. */
+        for (int y = FIELD_Y; y < FIELD_Y + FIELD_H; y++)
+            for (int x = MARGIN; x < W - MARGIN; x++) fb[y * PITCH + x] = fb[y * PITCH + x] < 0x80 ? BLACK : WHITE;
         refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
         dirty = 1;
     }
