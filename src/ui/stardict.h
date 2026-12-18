@@ -102,13 +102,21 @@ static void dicts_scan(const char *dir, int depth) {
     if (depth == 0) qsort(dicts, ndicts, sizeof *dicts, dict_cmp);
 }
 
+static int dicts_scanned;
+
 /* Finds the dictionaries once. Returns how many there are. */
 static int dicts_load(void) {
-    static int scanned;
     static const char *const dirs[] = {DICT_DIRS};
-    if (!scanned++)
+    if (!dicts_scanned++)
         for (int i = 0; i < (int)(sizeof dirs / sizeof *dirs); i++) dicts_scan(dirs[i], 0);
     return ndicts;
+}
+
+/* Forgets the dictionaries, so the next lookup finds them again (after a
+ * download). */
+static void dicts_forget(void) {
+    for (int i = 0; i < ndicts; i++) { free(dicts[i].idx); free(dicts[i].chunk_at); }
+    ndicts = dicts_scanned = 0;
 }
 
 /* ---- reading entries ---------------------------------------------------- */

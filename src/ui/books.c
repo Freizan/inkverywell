@@ -17,8 +17,9 @@
  * family as the stock reader keeps them, or loose files named like
  * Literata-BoldItalic.ttf) join the fonts to pick.
  * Hold a word for half a second to look it up in the StarDict dictionaries
- * in documents/dictionaries (see stardict.h); the magnifier in the menu
- * looks up a typed word.
+ * in documents/dictionaries (see stardict.h), or download WordNet from
+ * the card when there are none; the magnifier in the menu looks up a
+ * typed word.
  * Usage: books           the library of /mnt/us/documents
  *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
 #include "ui.h"
