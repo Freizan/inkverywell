@@ -23,7 +23,10 @@ echo "=== $(date) boot $*"
 # Updates. inkwell-update stages a checked release as alpine.img.new and
 # boot.sh.new. Only this script swaps images, and only before alpine.img is
 # mounted. The image it replaces stays as alpine.img.old, with its boot.sh as
-# boot.sh.old, until the next update.
+# boot.sh.old, until the next update. After a swap the boot carries on in
+# the boot.sh that goes with the image, started with an argument ("switched"
+# or "rolled-back"), and a boot.sh with an argument swaps nothing, so a drive
+# that has gone read-only cannot keep it swapping.
 
 # Puts the previous image and its boot.sh back, and drops anything staged.
 roll_back() {
@@ -35,22 +38,16 @@ roll_back() {
 
 # The first boot of a new image is its trial. Every release's own-init
 # re-arms BOOT_OWN once the home screen has stayed up, so a BOOT_OWN.trying
-# still here means the trial never got that far. "switched" is the boot.sh
-# that has just been installed, carrying on with this boot.
-if [ "${1-}" != switched ]; then
-    if [ -f "$D/ROLLBACK" ]; then
-        echo "rolling back on request"
-        roll_back
-        exec sh "$D/boot.sh"
-    elif [ -f "$D/UPDATE_TRYING" ] && [ -f "$D/BOOT_OWN.trying" ]; then
-        echo "update $(cat "$D/UPDATE_TRYING") never reached the home screen, rolling back"
-        roll_back
-        exec sh "$D/boot.sh"
-    elif [ -f "$D/UPDATE_TRYING" ]; then
-        echo "update $(cat "$D/UPDATE_TRYING") confirmed"
-        rm -f "$D/UPDATE_TRYING"
-        sync
-    fi
+# still here means the trial never got that far.
+if [ $# -eq 0 ] && [ -f "$D/UPDATE_TRYING" ] && [ ! -f "$D/BOOT_OWN.trying" ]; then
+    echo "update $(cat "$D/UPDATE_TRYING") confirmed"
+    rm -f "$D/UPDATE_TRYING"
+    sync
+fi
+if [ $# -eq 0 ] && { [ -f "$D/ROLLBACK" ] || [ -f "$D/UPDATE_TRYING" ]; }; then
+    echo "rolling back to the previous image"
+    roll_back
+    exec sh "$D/boot.sh" rolled-back
 fi
 
 # The home screen's "Kindle UI" button asks for one stock boot.
@@ -68,10 +65,10 @@ sync
 
 mounted() { grep -q " $1 " /proc/mounts; }
 
-# A staged update becomes alpine.img, and this boot is its trial. UPDATE_TRYING
-# goes first and the previous fallback goes before it, so a power cut part way
-# leaves roll_back the files it needs. The new boot.sh carries on from here.
-if [ -f "$D/UPDATE_READY" ] && [ -f "$IMG.new" ] && [ -f "$D/boot.sh.new" ] && ! mounted $R; then
+# A staged update becomes alpine.img, and this boot is its trial. The old
+# fallback goes and UPDATE_TRYING comes before anything moves, so a power cut
+# part way leaves roll_back what it needs. The new boot.sh carries on.
+if [ $# -eq 0 ] && [ -f "$D/UPDATE_READY" ] && [ -f "$IMG.new" ] && [ -f "$D/boot.sh.new" ] && ! mounted $R; then
     echo "installing update $(cat "$D/UPDATE_READY")"
     rm -f "$IMG.old" "$D/boot.sh.old"
     sync
@@ -115,7 +112,7 @@ if ! mounted $R; then
         echo "mount failed"
         rearm
         # A new image that does not even mount goes back at once.
-        [ -f "$D/UPDATE_TRYING" ] && roll_back && exec sh "$D/boot.sh"
+        [ "${1-}" = switched ] && roll_back && exec sh "$D/boot.sh" rolled-back
         exit 1
     fi
 fi
