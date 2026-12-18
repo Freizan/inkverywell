@@ -62,16 +62,7 @@ bat_status() {
     ssh-wifi boot
 
     # Wi-Fi: wpa_supplicant always runs so the Wi-Fi app can scan and join.
-    # It saves joined networks back to wifi.conf.
-    WIFI=/mnt/us/linux/wifi.conf
-    if ifconfig wlan0 up 2>/dev/null; then
-        [ -f $WIFI ] || printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' > $WIFI
-        grep -q '^ctrl_interface=' $WIFI || sed -i '1i ctrl_interface=/run/wpa_supplicant' $WIFI
-        grep -q '^update_config=' $WIFI || sed -i '1a update_config=1' $WIFI
-        wpa_supplicant -B -i wlan0 -D nl80211 -c $WIFI -P /run/wpa_supplicant.pid
-        [ -f /mnt/us/linux/wifi.off ] && wpa_cli -p /run/wpa_supplicant -i wlan0 disconnect >/dev/null
-        udhcpc -i wlan0 -b -S -p /run/udhcpc.wlan0.pid
-    fi
+    wlan up
 ) &
 
 # The clock: once Wi-Fi has a route, set it from the network and save it to
