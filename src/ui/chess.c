@@ -454,20 +454,20 @@ static int over;
 static const char *game_result(void) {
     move l[256];
     if (!legal_moves(l)) {
-        if (!in_check(side)) return "Stalemate. It's a draw.";
-        return side == player ? "Checkmate. Inkwell wins." : "Checkmate. You win!";
+        if (!in_check(side)) return tr("Stalemate. It's a draw.", "Pat. Partie nulle.");
+        return side == player ? tr("Checkmate. Inkwell wins.", "\xC3\x89" "chec et mat. Inkwell gagne.") : tr("Checkmate. You win!", "\xC3\x89" "chec et mat. Vous gagnez !");
     }
-    if (half >= 100) return "Draw by the fifty-move rule.";
+    if (half >= 100) return tr("Draw by the fifty-move rule.", "Nulle par la r\xC3\xA8gle des cinquante coups.");
     int reps = 0;
     for (int i = nhist - 2; i >= 0 && i >= nhist - half; i -= 2) if (hist[i].zkey == zkey) reps++;
-    if (reps >= 2) return "Draw by repetition.";
+    if (reps >= 2) return tr("Draw by repetition.", "Nulle par r\xC3\xA9p\xC3\xA9tition.");
     int minor = 0, other = 0;
     for (int s = 21; s <= 98; s++) {
         int t = bd[s] == OFF ? 0 : iabs(bd[s]);
         if (t == N || t == B) minor++;
         else if (t == P || t == R || t == Q) other++;
     }
-    if (!other && minor <= 1) return "Draw. Neither side can mate.";
+    if (!other && minor <= 1) return tr("Draw. Neither side can mate.", "Nulle. Aucun camp ne peut mater.");
     return 0;
 }
 
@@ -595,14 +595,14 @@ static void draw_buttons(void) {
     btn_level = (rect){MARGIN + 2 * (bw + 20), BUTTONS_Y, bw, BUTTONS_H};
     btn_side = (rect){MARGIN + 3 * (bw + 20), BUTTONS_Y, bw, BUTTONS_H};
     fill(0, BUTTONS_Y - 10, W, BUTTONS_H + 20, WHITE);
-    pill(btn_new, "New game", 1);
-    pill(btn_undo, "Undo", 0);
-    pill(btn_level, LEVELS[lv].name, 0);
-    pill(btn_side, player == 1 ? "Play black" : "Play white", 0);
+    pill(btn_new, tr("New game", "Nouvelle partie"), 1);
+    pill(btn_undo, tr("Undo", "Annuler"), 0);
+    pill(btn_level, ui_lang() == LANG_FR ? (lv == 0 ? "Facile" : lv == 1 ? "Moyen" : "Difficile") : LEVELS[lv].name, 0);
+    pill(btn_side, player == 1 ? tr("Play black", "Jouer noirs") : tr("Play white", "Jouer blancs"), 0);
 }
 
 static void draw_page(void) {
-    header("Chess");
+    header(tr("Chess", "\xC3\x89" "checs"));
     draw_board();
     draw_status();
     draw_buttons();
@@ -616,9 +616,9 @@ static void set_turn_status(const char *played) {
     over = res != 0;
     if (res && played) snprintf(status, sizeof status, "%s %s", played, res);
     else if (res) snprintf(status, sizeof status, "%s", res);
-    else if (side != player) snprintf(status, sizeof status, "Inkwell is thinking...");
-    else if (played) snprintf(status, sizeof status, "%s %s", played, in_check(side) ? "You are in check." : "Your move.");
-    else snprintf(status, sizeof status, in_check(side) ? "You are in check." : "Your move.");
+    else if (side != player) snprintf(status, sizeof status, "%s", tr("Inkwell is thinking...", "Inkwell r\xC3\xA9" "fl\xC3\xA9" "chit..."));
+    else if (played) snprintf(status, sizeof status, "%s %s", played, in_check(side) ? tr("You are in check.", "Vous \xC3\xAAtes en \xC3\xA9" "chec.") : tr("Your move.", "\xC3\x80 vous de jouer."));
+    else snprintf(status, sizeof status, "%s", in_check(side) ? tr("You are in check.", "Vous \xC3\xAAtes en \xC3\xA9" "chec.") : tr("Your move.", "\xC3\x80 vous de jouer."));
 }
 
 static void engine_move(void) {
@@ -630,7 +630,7 @@ static void engine_move(void) {
     san(m, s);
     make(m);
     last_from = m.from; last_to = m.to;
-    snprintf(msg, sizeof msg, "Inkwell played %s.", s);
+    snprintf(msg, sizeof msg, tr("Inkwell played %s.", "Inkwell a jou\xC3\xA9 %s."), s);
     set_turn_status(msg);
     save_game();
     draw_board();
@@ -716,7 +716,7 @@ int main(void) {
                     make(l[i]);
                     last_from = l[i].from; last_to = l[i].to;
                     selected = 0;
-                    snprintf(msg, sizeof msg, "You played %s.", s);
+                    snprintf(msg, sizeof msg, tr("You played %s.", "Vous avez jou\xC3\xA9 %s."), s);
                     set_turn_status(msg);
                     save_game();
                     draw_board();

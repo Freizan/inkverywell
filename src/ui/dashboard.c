@@ -148,7 +148,7 @@ static int fetch_done(void) {
 static int run_action(const char *id, char *msg, int n) {
     int p[2];
     msg[0] = 0;
-    if (pipe(p)) { snprintf(msg, n, "Couldn't run it"); return -1; }
+    if (pipe(p)) { snprintf(msg, n, "%s", tr("Couldn't run it", "Impossible de l'ex\xC3\xA9" "c" "uter")); return -1; }
     pid_t pid = fork();
     if (pid == 0) {
         dup2(p[1], 1);
@@ -164,7 +164,7 @@ static int run_action(const char *id, char *msg, int n) {
     close(p[0]);
     int st = 0;
     if (pid > 0) waitpid(pid, &st, 0);
-    if (!msg[0]) snprintf(msg, n, "%s", WIFEXITED(st) && WEXITSTATUS(st) == 0 ? "Done" : "It didn't work");
+    if (!msg[0]) snprintf(msg, n, "%s", WIFEXITED(st) && WEXITSTATUS(st) == 0 ? tr("Done", "Termin\xC3\xA9") : tr("It didn't work", "\xC3\x89" "chec"));
     return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
 }
 
@@ -279,7 +279,7 @@ static void dash_toast(const char *msg) {
 
 /* ---- drawing -------------------------------------------------------------------- */
 
-#define CLOCK_PX 176
+#define CLOCK_PX 132
 #define FC_H 150
 #define FOOT_Y (H - 64)
 #define ROW 50
@@ -347,11 +347,13 @@ static void draw_clock(int asleep) {
     char hm[16], date[64];
     time_t now = time(0);
     struct tm *tm = localtime(&now);
-    strftime(hm, sizeof hm, asleep ? "%a" : "%H:%M", tm);
-    strftime(date, sizeof date, asleep ? "%-d %B %Y" : "%A, %-d %B", tm);
+    if (asleep) snprintf(hm, sizeof hm, "%s", fmt_short_weekday(tm->tm_wday));
+    else strftime(hm, sizeof hm, "%H:%M", tm);
+    if (asleep) fmt_date_year(tm, date, sizeof date);
+    else fmt_long_date(tm, date, sizeof date);
     fill(clock_r.x, top_h, clock_r.w, clock_r.h - top_h - 10, WHITE);
-    text(&f_serif_bold, CLOCK_PX, lx0 - 6, top_h - 14, hm, BLACK);
-    text(&f_serif_italic, 54, lx0, top_h + 196, date, 0x30);
+    text(&f_ui_bold, CLOCK_PX, lx0 - 4, top_h - 6, hm, BLACK);
+    text(&f_ui, 46, lx0, top_h + 180, date, 0x30);
     /* the weather now: beside the clock upright, under the date lying down */
     int wx = land ? lx0 : W / 2 + 60, wy = land ? top_h + 290 : top_h;
     if (D.has_now) {
@@ -369,8 +371,8 @@ static void draw_clock(int asleep) {
             text(&f_ui, 30, wx, wy + 168, fit, 0x40);
         }
     } else if (!has_weather) {
-        text(&f_ui, 28, wx, wy + 60, "add latitude and longitude", 0x80);
-        text(&f_ui, 28, wx, wy + 98, "for the weather", 0x80);
+        text(&f_ui, 28, wx, wy + 60, tr("add latitude and longitude", "ajoutez latitude et longitude"), 0x80);
+        text(&f_ui, 28, wx, wy + 98, tr("for the weather", "pour la m\xC3\xA9t\xC3\xA9o"), 0x80);
     }
 }
 
@@ -385,7 +387,8 @@ static void draw_forecast(int x0, int x1, int y) {
         if (sscanf(d->day, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) {
             tm.tm_year -= 1900; tm.tm_mon -= 1; tm.tm_hour = 12;
             mktime(&tm);
-            strftime(name, sizeof name, i == 0 ? "Today" : "%a", &tm);
+            if (i == 0) snprintf(name, sizeof name, "%s", tr("Today", "Aujourd'hui"));
+            else snprintf(name, sizeof name, "%s", fmt_short_weekday(tm.tm_wday));
         }
         int cx = x0 + i * cw + cw / 2;
         text_center(&f_ui_bold, 28, cx, y, name, BLACK);
@@ -403,22 +406,23 @@ static void day_label(time_t t, char *out, int n) {
     struct tm a = *localtime(&now), b = *localtime(&t);
     a.tm_hour = b.tm_hour = 12; a.tm_min = b.tm_min = a.tm_sec = b.tm_sec = 0;
     long days = (long)((mktime(&b) - mktime(&a)) / 86400);
-    if (days <= 0) snprintf(out, n, "Today");
-    else if (days == 1) snprintf(out, n, "Tomorrow");
-    else strftime(out, n, "%A %-d %B", &b);
+    if (days <= 0) snprintf(out, n, "%s", tr("Today", "Aujourd'hui"));
+    else if (days == 1) snprintf(out, n, "%s", tr("Tomorrow", "Demain"));
+    else if (ui_lang() == LANG_FR) snprintf(out, n, "%s %d %s", fmt_weekday(b.tm_wday), b.tm_mday, fmt_month(b.tm_mon));
+    else snprintf(out, n, "%s %d %s", fmt_weekday(b.tm_wday), b.tm_mday, fmt_month(b.tm_mon));
 }
 
 /* The calendar in the box x0..x1, y0..y1. */
 static void draw_events(int x0, int x1, int y0, int y1) {
     int y = y0, tx = x0 + 150, tw = x1 - tx;
     if (!has_ics) {
-        text(&f_serif_bold, 40, x0, y, "Calendar", BLACK);
-        text(&f_ui, 28, x0, y + 64, "Add one with ics = ... in linux/dashboard.conf", 0x80);
+        text(&f_ui_bold, 40, x0, y, tr("Calendar", "Calendrier"), BLACK);
+        text(&f_ui, 28, x0, y + 64, tr("Add one with ics = ... in linux/dashboard.conf", "Ajoutez-en un avec ics = ... dans linux/dashboard.conf"), 0x80);
         return;
     }
     if (!D.nev) {
-        text(&f_serif_bold, 40, x0, y, "Today", BLACK);
-        text(&f_ui, 30, x0, y + 64, D.updated ? "Nothing on the calendar." : "Fetching...", 0x60);
+        text(&f_ui_bold, 40, x0, y, tr("Today", "Aujourd'hui"), BLACK);
+        text(&f_ui, 30, x0, y + 64, D.updated ? tr("Nothing on the calendar.", "Rien au calendrier.") : tr("Fetching...", "Chargement..."), 0x60);
         return;
     }
     char last[64] = "", lab[64];
@@ -430,20 +434,20 @@ static void draw_events(int x0, int x1, int y0, int y1) {
         int need = (strcmp(lab, last) ? 58 : 0) + ROW;
         if (y + need > y1) {
             char more[48];
-            snprintf(more, sizeof more, "and %d more", D.nev - i);
+            snprintf(more, sizeof more, tr("and %d more", "et %d de plus"), D.nev - i);
             text(&f_ui, 26, x0, y1 - 34, more, 0x70);
             break;
         }
         if (strcmp(lab, last)) {
             if (last[0]) y += 8;
-            text(&f_serif_bold, 40, x0, y, lab, BLACK);
+            text(&f_ui_bold, 40, x0, y, lab, BLACK);
             y += 58;
             snprintf(last, sizeof last, "%s", lab);
         }
         char when[24], fit[200], what[300];
         int ongoing = !e->allday && e->start <= now && e->end > now;
-        if (e->allday) snprintf(when, sizeof when, "all day");
-        else if (ongoing) snprintf(when, sizeof when, "now");
+        if (e->allday) snprintf(when, sizeof when, "%s", tr("all day", "toute la journ\xC3\xA9" "e"));
+        else if (ongoing) snprintf(when, sizeof when, "%s", tr("now", "maintenant"));
         else strftime(when, sizeof when, "%H:%M", localtime(&e->start));
         if (ongoing) disc(x0 + 8, y + 20, 8, BLACK);
         text(&f_ui, 30, x0 + (ongoing ? 24 : 0), y, when, 0x40);
@@ -475,10 +479,10 @@ static int server_height(int x0, int x1, int asleep) {
 }
 static void draw_server(int x0, int x1, int y, int asleep) {
     fill(x0, y, x1 - x0, 2, BLACK);
-    text(&f_serif_bold, 40, x0, y + 14, D.srv_title[0] ? D.srv_title : "Your computer", BLACK);
+    text(&f_ui_bold, 40, x0, y + 14, D.srv_title[0] ? D.srv_title : tr("Your computer", "Votre ordinateur"), BLACK);
     y += 70;
     if (!D.nlines && !D.nbtn) {
-        text(&f_ui, 28, x0, y, D.updated ? "Nothing from the server yet." : "Fetching...", 0x70);
+        text(&f_ui, 28, x0, y, D.updated ? tr("Nothing from the server yet.", "Rien du serveur pour l'instant.") : tr("Fetching...", "Chargement..."), 0x70);
         y += 48;
     }
     int nc = server_cols(x0, x1), cw = nc == 2 ? (x1 - x0 - 40) / 2 : x1 - x0;
@@ -507,14 +511,14 @@ static void draw_footer(int asleep) {
     if (asleep) {
         time_t now = time(0);
         strftime(t, sizeof t, "%H:%M", localtime(&now));
-        snprintf(buf, sizeof buf, "asleep since %s \xC2\xB7 press the power button to wake", t);
+        snprintf(buf, sizeof buf, tr("asleep since %s \xC2\xB7 press the power button to wake", "en veille depuis %s \xC2\xB7 appuyez sur le bouton pour r\xC3\xA9veiller"), t);
         text_center(&f_ui, 28, W / 2, FOOT_Y + 12, buf, 0x70);
         return;
     }
-    if (fetch_pid > 0) snprintf(buf, sizeof buf, "Updating...");
+    if (fetch_pid > 0) snprintf(buf, sizeof buf, "%s", tr("Updating...", "Mise \xC3\xA0 jour..."));
     else if (D.nerr) snprintf(buf, sizeof buf, "%s", D.err[0]);
-    else if (D.updated) { strftime(t, sizeof t, "%H:%M", localtime(&D.updated)); snprintf(buf, sizeof buf, "Updated %s \xC2\xB7 tap to update now", t); }
-    else snprintf(buf, sizeof buf, "Tap to update");
+    else if (D.updated) { strftime(t, sizeof t, "%H:%M", localtime(&D.updated)); snprintf(buf, sizeof buf, tr("Updated %s \xC2\xB7 tap to update now", "Mis \xC3\xA0 jour %s \xC2\xB7 touchez pour actualiser"), t); }
+    else snprintf(buf, sizeof buf, "%s", tr("Tap to update", "Touchez pour actualiser"));
     char fit[200];
     text_fit(&f_ui, 26, buf, W - 2 * MARGIN, fit, sizeof fit);
     text_center(&f_ui, 26, W / 2, FOOT_Y + 14, fit, D.nerr && fetch_pid <= 0 ? 0x30 : 0x70);
@@ -532,13 +536,19 @@ static void setup_line(const char *t, int n, void *v) {
 
 /* What the page says before linux/dashboard.conf exists. */
 static void draw_setup(void) {
-    header("Dashboard");
-    static const char *const para[] = {
-        "A page to leave on: the time, the weather, your calendar, and buttons for your own computer.",
-        "To set it up, copy linux/dashboard.conf.example on the Kindle's drive to linux/dashboard.conf and fill it in: "
-        "a calendar link (.ics), where you are for the weather, and your server if you run one.",
-        "tools/dashboard-server.py in Inkwell's repository is a server to start from. It prints the two lines to put in dashboard.conf.",
-    };
+    header(tr("Dashboard", "Tableau"));
+    const char *para[3];
+    if (ui_lang() == LANG_FR) {
+        para[0] = "Une page \xC3\xA0 laisser ouverte : l'heure, la m\xC3\xA9t\xC3\xA9o, votre calendrier et des boutons pour votre ordinateur.";
+        para[1] = "Pour la configurer, copiez linux/dashboard.conf.example de la cl\xC3\xA9 USB vers linux/dashboard.conf et remplissez-le : "
+                  "un lien de calendrier (.ics), votre position pour la m\xC3\xA9t\xC3\xA9o et votre serveur si vous en avez un.";
+        para[2] = "tools/dashboard-server.py dans le d\xC3\xA9p\xC3\xB4t Inkwell est un serveur de d\xC3\xA9part. Il affiche les deux lignes \xC3\xA0 mettre dans dashboard.conf.";
+    } else {
+        para[0] = "A page to leave on: the time, the weather, your calendar, and buttons for your own computer.";
+        para[1] = "To set it up, copy linux/dashboard.conf.example on the Kindle's drive to linux/dashboard.conf and fill it in: "
+                  "a calendar link (.ics), where you are for the weather, and your server if you run one.";
+        para[2] = "tools/dashboard-server.py in Inkwell's repository is a server to start from. It prints the two lines to put in dashboard.conf.";
+    }
     setup_ctx c = {230, BLACK};
     for (int i = 0; i < 3; i++) {
         c.ink = i ? 0x40 : BLACK;
@@ -663,7 +673,7 @@ int main(int argc, char **argv) {
         if (b >= 0) {
             pressed_box.w = 0;
             char msg[160];
-            dash_toast("Sending...");
+            dash_toast(tr("Sending...", "Envoi..."));
             run_action(D.btn[b].id, msg, sizeof msg);
             dash_toast(msg);
             sleep(2);

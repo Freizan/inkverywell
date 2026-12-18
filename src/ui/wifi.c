@@ -155,11 +155,11 @@ static void read_status(void) {
 
 static void draw_status(void) {
     char line[200], fit[200];
-    if (wifi_off) snprintf(line, sizeof line, "Wi-Fi is off");
+    if (wifi_off) snprintf(line, sizeof line, "%s", tr("Wi-Fi is off", "Le Wi-Fi est d\xC3\xA9sactiv\xC3\xA9"));
     else if (strcmp(cur_state, "COMPLETED") == 0)
-        snprintf(line, sizeof line, "Connected to %s%s%s", cur_ssid, cur_ip[0] ? "   " : "", cur_ip);
-    else if (cur_state[0] == 0) snprintf(line, sizeof line, "Wi-Fi isn't running");
-    else snprintf(line, sizeof line, "Not connected");
+        snprintf(line, sizeof line, "%s %s%s%s", tr("Connected to", "Connect\xC3\xA9 \xC3\xA0"), cur_ssid, cur_ip[0] ? "   " : "", cur_ip);
+    else if (cur_state[0] == 0) snprintf(line, sizeof line, "%s", tr("Wi-Fi isn't running", "Le service Wi-Fi ne tourne pas"));
+    else snprintf(line, sizeof line, "%s", tr("Not connected", "Non connect\xC3\xA9"));
     fill(0, STATUS_Y, W, 60, WHITE);
     text_fit(&f_ui, 38, line, W - 2 * MARGIN, fit, sizeof fit);
     text(&f_ui, 38, MARGIN, STATUS_Y, fit, BLACK);
@@ -170,9 +170,9 @@ static void draw_buttons(void) {
     scan_btn = (rect){MARGIN, TOOLS_Y, bw, TOOLS_H};
     forget_btn = (rect){MARGIN + bw + 24, TOOLS_Y, bw, TOOLS_H};
     power_btn = (rect){MARGIN + 2 * (bw + 24), TOOLS_Y, bw, TOOLS_H};
-    pill(scan_btn, "Scan", 0);
-    pill(forget_btn, "Forget", 0);
-    pill(power_btn, wifi_off ? "Turn on" : "Turn off", 0);
+    pill(scan_btn, tr("Scan", "Scanner"), 0);
+    pill(forget_btn, tr("Forget", "Oublier"), 0);
+    pill(power_btn, wifi_off ? tr("Turn on", "Activer") : tr("Turn off", "D\xC3\xA9sactiver"), 0);
 }
 
 static int list_rows(void) { return (H - LIST_Y - 40) / ROW_H; }
@@ -182,13 +182,15 @@ static rect row_rect(int i) { return (rect){MARGIN, LIST_Y + i * ROW_H, W - 2 * 
 static void draw_list(const char *note) {
     fill(0, LIST_Y - 20, W, H - LIST_Y + 20, WHITE);
     if (note) { text_center(&f_ui, 40, W / 2, LIST_Y + 60, note, 0x40); return; }
-    if (!nnets) { text_center(&f_ui, 40, W / 2, LIST_Y + 60, "No networks found", 0x40); return; }
+    if (!nnets) { text_center(&f_ui, 40, W / 2, LIST_Y + 60, tr("No networks found", "Aucun r\xC3\xA9seau trouv\xC3\xA9"), 0x40); return; }
     for (int i = 0; i < nnets && i < list_rows(); i++) {
         rect r = row_rect(i);
         char name[120], fit[120], right[64];
         int bars = nets[i].signal > -55 ? 4 : nets[i].signal > -65 ? 3 : nets[i].signal > -75 ? 2 : 1;
         int current = strcmp(cur_state, "COMPLETED") == 0 && strcmp(cur_ssid, nets[i].ssid) == 0;
-        snprintf(right, sizeof right, "%s%s", current ? "connected   " : nets[i].saved_id >= 0 ? "saved   " : "", nets[i].secure ? "locked" : "open");
+        snprintf(right, sizeof right, "%s%s",
+                 current ? tr("connected   ", "connect\xC3\xA9   ") : nets[i].saved_id >= 0 ? tr("saved   ", "enregistr\xC3\xA9   ") : "",
+                 nets[i].secure ? tr("locked", "prot\xC3\xA9g\xC3\xA9") : tr("open", "ouvert"));
         int bx = r.x + r.w - 52, by = r.y + 74;
         for (int k = 0; k < 4; k++) rrect_fill(bx + k * 13, by - 10 - k * 8, 9, 10 + k * 8, 2, k < bars ? BLACK : 0xC8);
         int rw = text_width(&f_ui, 30, right);
@@ -218,7 +220,7 @@ static void update_status(void) {
 
 static void do_scan(void) {
     if (wifi_off) return;
-    draw_list("Scanning...");
+    draw_list(tr("Scanning...", "Recherche en cours..."));
     refresh(0, LIST_Y - 20, W, H - LIST_Y + 20, WF_GC16, 0, 0);
     wpa("scan", 0, 0, 0);
     for (int i = 0; i < 8; i++) { usleep(500000); if (i >= 3) { read_scan(); if (nnets) break; } }
@@ -239,7 +241,7 @@ static void renew_dhcp(void) {
 /* Waits for the link and an address, showing progress. Returns 1 when connected. */
 static int wait_connected(const char *ssid) {
     char msg[160];
-    snprintf(msg, sizeof msg, "Connecting to %s...", ssid);
+    snprintf(msg, sizeof msg, "%s %s...", tr("Connecting to", "Connexion \xC3\xA0"), ssid);
     toast(msg);
     for (int i = 0; i < 40; i++) {
         usleep(500000);
@@ -247,7 +249,7 @@ static int wait_connected(const char *ssid) {
         if (strcmp(cur_state, "COMPLETED") == 0) break;
     }
     if (strcmp(cur_state, "COMPLETED") != 0) return 0;
-    toast("Getting an address...");
+    toast(tr("Getting an address...", "Obtention d'une adresse..."));
     renew_dhcp();
     for (int i = 0; i < 30 && !cur_ip[0]; i++) { usleep(500000); read_status(); }
     return 1;
@@ -258,13 +260,16 @@ static void connect_to(net *n) {
     int fresh = n->saved_id < 0;
     if (fresh && n->secure) {
         char prompt[160];
-        snprintf(prompt, sizeof prompt, "Password for %s", n->ssid);
-        if (!text_entry("Wi-Fi password", prompt, psk, sizeof psk, 1)) return;
+        snprintf(prompt, sizeof prompt, "%s %s", tr("Password for", "Mot de passe pour"), n->ssid);
+        if (!text_entry(tr("Wi-Fi password", "Mot de passe Wi-Fi"), prompt, psk, sizeof psk, 1)) return;
         size_t pl = strlen(psk);
         if (pl < 8 || pl > 63) {
             /* WPA's limits: wpa_supplicant refuses anything else, which would show as a wrong password */
             memset(psk, 0, sizeof psk);
-            draw_page(0); toast(pl < 8 ? "Passwords are at least 8 characters" : "Passwords are at most 63 characters"); sleep(2); draw_page(0);
+            draw_page(0);
+            toast(pl < 8 ? tr("Passwords are at least 8 characters", "Au moins 8 caract\xC3\xA8res requis")
+                         : tr("Passwords are at most 63 characters", "Maximum 63 caract\xC3\xA8res"));
+            sleep(2); draw_page(0);
             return;
         }
     }
@@ -297,11 +302,18 @@ static void connect_to(net *n) {
     }
     read_scan();
     draw_page(0);
-    if (!ok) { toast(fresh && n->secure ? "Couldn't connect. Wrong password?" : "Couldn't connect"); sleep(2); draw_page(0); }
+    if (!ok) {
+        toast(fresh && n->secure ? tr("Couldn't connect. Wrong password?", "Connexion impossible. Mauvais mot de passe ?")
+                                 : tr("Couldn't connect", "Connexion impossible"));
+        sleep(2); draw_page(0);
+    }
 }
 
 static void forget_current(void) {
-    if (strcmp(cur_state, "COMPLETED") != 0) { toast("Not connected to anything"); sleep(1); draw_page(0); return; }
+    if (strcmp(cur_state, "COMPLETED") != 0) {
+        toast(tr("Not connected to anything", "Aucun r\xC3\xA9seau connect\xC3\xA9"));
+        sleep(1); draw_page(0); return;
+    }
     int id = saved_id(cur_ssid);
     if (id >= 0) {
         char s[16];
@@ -328,7 +340,7 @@ static void toggle_power(void) {
     }
     sync();
     read_status();
-    draw_page(wifi_off ? "Wi-Fi is off" : 0);
+    draw_page(wifi_off ? tr("Wi-Fi is off", "Le Wi-Fi est d\xC3\xA9sactiv\xC3\xA9") : 0);
     if (!wifi_off) do_scan();
 }
 
@@ -338,7 +350,7 @@ int main(void) {
     wifi_off = access(OFF_FLAG, F_OK) == 0;
     read_status();
     read_scan(); /* whatever wpa_supplicant already knows, so the page isn't empty */
-    draw_page(wifi_off ? "Wi-Fi is off" : nnets ? 0 : "Scanning...");
+    draw_page(wifi_off ? tr("Wi-Fi is off", "Le Wi-Fi est d\xC3\xA9sactiv\xC3\xA9") : nnets ? 0 : tr("Scanning...", "Recherche en cours..."));
     if (!wifi_off) do_scan();
     time_t last = time(0);
     for (;;) {

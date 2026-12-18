@@ -5,6 +5,7 @@
 #define UI_H
 #include "eink.h"
 #include "gfx.h"
+#include "i18n.h"
 #include "icons.h"
 #include "sleep.h"
 
@@ -89,7 +90,7 @@ static void header(const char *title) {
     ring(cx, cy, 34, 3, BLACK);
     line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
     line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
-    text(&f_serif_bold, 76, back_btn.x + 110, 38, title, BLACK);
+    text(&f_ui_bold, 58, back_btn.x + 114, 48, title, BLACK);
     fill(MARGIN, HEADER_H - 2, W - 2 * MARGIN, 2, BLACK);
 }
 
@@ -121,7 +122,7 @@ enum { K_NONE = 0, K_BACK = -1, K_ENTER = -2, K_SHIFT = -3, K_SYMBOLS = -4, K_SP
 static const char *const kb_letters[4] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
 static const char *const kb_symbols[4] = {"1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.?/\\|"};
 static int kb_shift, kb_sym;
-static const char *kb_enter_label = "Done";
+static const char *kb_enter_label;
 
 #define KB_KEY_H 112
 #define KB_GAP 10
@@ -154,11 +155,11 @@ static void kb_layout(void) {
         }
     }
     int y3 = KB_TOP + 3 * (KB_KEY_H + KB_GAP), y4 = y3 + KB_KEY_H + KB_GAP;
-    kb_add(22, y3, kw * 3 / 2, K_SHIFT, kb_shift ? "SHIFT" : "shift");
-    kb_add(W - 22 - kw * 3 / 2, y3, kw * 3 / 2, K_BACK, "del");
+    kb_add(22, y3, kw * 3 / 2, K_SHIFT, kb_shift ? tr("SHIFT", "MAJ") : tr("shift", "maj"));
+    kb_add(W - 22 - kw * 3 / 2, y3, kw * 3 / 2, K_BACK, tr("del", "suppr"));
     kb_add(22, y4, kw * 2, K_SYMBOLS, kb_sym ? "abc" : "?123");
     kb_add(22 + kw * 2 + KB_GAP, y4, W - 44 - kw * 5 - 2 * KB_GAP, K_SPACE, "");
-    kb_add(W - 22 - kw * 3, y4, kw * 3, K_ENTER, kb_enter_label);
+    kb_add(W - 22 - kw * 3, y4, kw * 3, K_ENTER, kb_enter_label ? kb_enter_label : tr("Done", "Valider"));
 }
 
 static void kb_draw(void) {
@@ -267,7 +268,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
     header(title);
     text(&f_ui, 38, MARGIN, 220, prompt, 0x40);
     field_draw(buf, secret, shown);
-    if (secret) pill(show_btn, "Show", 0);
+    if (secret) pill(show_btn, tr("Show", "Afficher"), 0);
     kb_draw();
     /* The prompt replaces the whole page, and the keyboard leaves a strong
      * ghost, so the screen flashes on the way in and the caller's next page
@@ -295,7 +296,7 @@ static int text_entry(const char *title, const char *prompt, char *buf, int n, i
         if (secret && hit(show_btn, e.x, e.y)) {
             press_forget();
             shown = !shown;
-            pill(show_btn, shown ? "Hide" : "Show", 0);
+            pill(show_btn, shown ? tr("Hide", "Masquer") : tr("Show", "Afficher"), 0);
             field_draw(buf, secret, shown);
             refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H + 28 + 80, WF_GL16, 0, 0);
             continue;

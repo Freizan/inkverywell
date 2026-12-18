@@ -60,10 +60,13 @@ static int lookup_card(const char *word, int at_top, int view_h, int whole) {
     const rect card = {x, y, w + 8, h + 10}; /* with its shadow */
     const rect type_b = {x + 30, y + h - 110, 240, 84}, more_b = {x + w - 270, y + h - 110, 240, 84};
     int body_y = y + 124, per = (type_b.y - 12 - body_y) / CARD_LINE_H, more = 0, downloading = 0;
-    const char *none = dicts_load() ? "This word is not in your dictionaries."
-                                    : "No dictionaries yet. Tap Download for WordNet, an English dictionary (10 MB, over "
+    const char *none = dicts_load() ? tr("This word is not in your dictionaries.", "Ce mot n'est pas dans vos dictionnaires.")
+                                    : tr("No dictionaries yet. Tap Download for WordNet, an English dictionary (10 MB, over "
                                       "Wi-Fi), or copy a StarDict dictionary (its .ifo, .idx and .dict or .dict.dz files) "
-                                      "into a dictionaries folder in documents.";
+                                      "into a dictionaries folder in documents.",
+                                      "Aucun dictionnaire. Touchez T\xC3\xA9l\xC3\xA9" "charger pour WordNet, un dictionnaire anglais (10 Mo, via "
+                                      "Wi-Fi), ou copiez un dictionnaire StarDict (ses fichiers .ifo, .idx et .dict ou .dict.dz) "
+                                      "dans un dossier dictionaries dans documents.");
     for (int layout = 1;; ) {
         if (layout) {
             card_nlines = 0;
@@ -89,8 +92,8 @@ static int lookup_card(const char *word, int at_top, int view_h, int whole) {
             snprintf(line, sizeof line, "%.*s", card_lines[top + i].len, card_lines[top + i].start);
             text(&f_ui, CARD_PX, x + 36, body_y + i * CARD_LINE_H, line, BLACK);
         }
-        pill(type_b, "Look up", 0);
-        if (more) pill(more_b, can_download ? "Download" : "More", 0);
+        pill(type_b, tr("Look up", "Rechercher"), 0);
+        if (more) pill(more_b, can_download ? tr("Download", "T\xC3\xA9l\xC3\xA9" "charger") : tr("More", "Plus"), 0);
         if (whole) refresh(0, 0, W, H, WF_GC16, 0, 0);
         else refresh(card.x, card.y, card.w, card.h, WF_GC16, 0, 0);
         whole = 0;
@@ -98,7 +101,7 @@ static int lookup_card(const char *word, int at_top, int view_h, int whole) {
             int failed = dict_download();
             dicts_forget();
             ndefs = dict_lookup(word, defs, DICT_MAX);
-            none = failed ? "The download failed. Is Wi-Fi on?" : "This word is not in your dictionaries.";
+            none = failed ? tr("The download failed. Is Wi-Fi on?", "Le t\xC3\xA9l\xC3\xA9" "chargement a \xC3\xA9" "chou\xC3\xA9. Le Wi-Fi est-il activ\xC3\xA9 ?") : tr("This word is not in your dictionaries.", "Ce mot n'est pas dans vos dictionnaires.");
             downloading = 0;
             layout = 1;
             continue;
@@ -119,7 +122,7 @@ static int lookup_card(const char *word, int at_top, int view_h, int whole) {
             }
             if (more && hit(more_b, e.x, e.y)) {
                 press_forget();
-                if (can_download) { none = "Downloading WordNet (10 MB)..."; downloading = 1; top = 0; layout = 1; }
+                if (can_download) { none = tr("Downloading WordNet (10 MB)...", "T\xC3\xA9l\xC3\xA9" "chargement de WordNet (10 Mo)..."); downloading = 1; top = 0; layout = 1; }
                 else if (top + per < card_nlines) top += per;
                 else { shown = (shown + 1) % (ndefs ? ndefs : 1); top = 0; layout = 1; }
                 redraw = 1;

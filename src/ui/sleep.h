@@ -5,6 +5,7 @@
 #define SLEEP_H
 #include "eink.h"
 #include "gfx.h"
+#include "i18n.h"
 #include <math.h>
 #include <sys/wait.h>
 
@@ -57,8 +58,8 @@ static void draw_night(void) {
     front[128] = W; front[129] = H; front[130] = 0; front[131] = H;
     poly_fill(back, 66, 0x30);
     poly_fill(front, 66, BLACK);
-    text_center(&f_serif_italic, 78, W / 2, H - 250, "Inkwell is asleep", 0xF0);
-    text_center(&f_ui, 32, W / 2, H - 140, "press the power button to wake", 0xB0);
+    text_center(&f_ui_bold, 62, W / 2, H - 242, tr("Inkwell is asleep", "Inkwell est en veille"), 0xF0);
+    text_center(&f_ui, 32, W / 2, H - 140, tr("press the power button to wake", "appuyez sur le bouton marche pour r\xC3\xA9veiller"), 0xB0);
 }
 
 /* With sleep_screen = yes in linux/dashboard.conf, the Dashboard is the
@@ -113,7 +114,7 @@ static void sleep_now(void) {
     snapshot page = snap(0, 0, W, H);
     int awake = stay_awake();
     if (!draw_dashboard_sleep()) draw_night();
-    if (awake) text_center(&f_ui, 28, W / 2, H - 86, "SSH over Wi-Fi stays on", 0x90);
+    if (awake) text_center(&f_ui, 28, W / 2, H - 86, tr("SSH over Wi-Fi stays on", "SSH sur Wi-Fi reste actif"), 0x90);
     refresh_all();
     int light = -1;
     FILE *f = fopen(SLEEP_LIGHT, "r");

@@ -29,6 +29,10 @@ if [ -s $U/timezone ]; then
         cp "/usr/share/zoneinfo/$zone" /etc/localtime && echo "$zone" > /etc/timezone
     fi
 fi
+if [ -s $U/lang ]; then
+    lg=$(head -n 1 $U/lang | tr -d ' \r')
+    case "$lg" in en | fr) mkdir -p /etc/own && echo "$lg" > /etc/own/lang ;; esac
+fi
 if [ ! -f /etc/.apk-registered ]; then
     apk add --no-network /root/pkgs/*.apk && touch /etc/.apk-registered
 fi

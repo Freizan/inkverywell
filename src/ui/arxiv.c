@@ -129,7 +129,7 @@ static int fetch_meta(const char *id, paper *p) {
     char url[200];
     snprintf(url, sizeof url, "https://export.arxiv.org/api/query?id_list=%s", id);
     unlink(XML);
-    if (curl(url, XML, "Asking arXiv...")) return -1;
+    if (curl(url, XML, tr("Asking arXiv...", "Interrogation d'arXiv..."))) return -1;
     FILE *f = fopen(XML, "r");
     if (!f) return -1;
     static char xml[200000];
@@ -155,7 +155,7 @@ static int fetch_meta(const char *id, paper *p) {
         }
         count++;
     }
-    if (count > 6) { size_t l = strlen(p->authors); snprintf(p->authors + l, sizeof p->authors - l, " and %d more", count - 6); }
+    if (count > 6) { size_t l = strlen(p->authors); snprintf(p->authors + l, sizeof p->authors - l, tr(" and %d more", " et %d de plus"), count - 6); }
     return 0;
 }
 
@@ -210,8 +210,8 @@ static void draw_main(void) {
     header("arXiv");
     rrect_fill(entry_r.x, entry_r.y, entry_r.w, entry_r.h, 24, 0xF0);
     rrect_line(entry_r.x + 1.5f, entry_r.y + 1.5f, entry_r.w - 3, entry_r.h - 3, 23, 3, BLACK);
-    text(&f_ui, 40, entry_r.x + 34, entry_r.y + 36, "Paper number, like 1706.03762", 0x70);
-    text(&f_ui_bold, 30, MARGIN, LIST_Y - 60, nsaved ? "Saved for offline reading" : "Papers you save appear here, ready to read offline.", 0x40);
+    text(&f_ui, 40, entry_r.x + 34, entry_r.y + 36, tr("Paper number, like 1706.03762", "Num\xC3\xA9ro d'article, ex. 1706.03762"), 0x70);
+    text(&f_ui_bold, 30, MARGIN, LIST_Y - 60, nsaved ? tr("Saved for offline reading", "Enregistr\xC3\xA9s pour lecture hors ligne") : tr("Papers you save appear here, ready to read offline.", "Les articles enregistr\xC3\xA9s apparaissent ici, pr\xC3\xAAtes \xC3\xA0 lire hors ligne."), 0x40);
     int per = (H - LIST_Y - 140) / ROW_H;
     for (int i = top; i < nsaved && i < top + per; i++) {
         paper *p = &saved[nsaved - 1 - i]; /* newest first */
@@ -225,8 +225,8 @@ static void draw_main(void) {
         text_right(&f_ui, 26, W - MARGIN, y + 74, p->id, 0x50);
         fill(MARGIN, y + ROW_H - 2, W - 2 * MARGIN, 1, 0xB0);
     }
-    if (top > 0) pill((rect){MARGIN, H - 120, 220, 90}, "Previous", 0);
-    if (top + per < nsaved) pill((rect){W - MARGIN - 220, H - 120, 220, 90}, "Next", 0);
+    if (top > 0) pill((rect){MARGIN, H - 120, 220, 90}, tr("Previous", "Pr\xC3\xA9" "c\xC3\xA9" "dent"), 0);
+    if (top + per < nsaved) pill((rect){W - MARGIN - 220, H - 120, 220, 90}, tr("Next", "Suivant"), 0);
 }
 
 /* ---- reading ------------------------------------------------------------------------------- */
@@ -262,9 +262,9 @@ static void detail(paper *pp, int is_saved) {
         fill(MARGIN, y, W - 2 * MARGIN, 2, 0xB0);
         y += 26;
         int lines = (H - 170 - y) / 42;
-        wrapped(&f_serif, 34, MARGIN, y, W - 2 * MARGIN, 42, lines, ab[0] ? ab : "No abstract.", BLACK);
-        pill(main_b, is_saved ? "Read" : "Save offline", 1);
-        pill(side_b, is_saved ? (confirm ? "Tap to confirm" : "Remove") : "Back", 0);
+        wrapped(&f_serif, 34, MARGIN, y, W - 2 * MARGIN, 42, lines, ab[0] ? ab : tr("No abstract.", "Pas de r\xC3\xA9sum\xC3\xA9."), BLACK);
+        pill(main_b, is_saved ? tr("Read", "Lire") : tr("Save offline", "Enregistrer"), 1);
+        pill(side_b, is_saved ? (confirm ? tr("Tap to confirm", "Confirmer") : tr("Remove", "Retirer")) : tr("Back", "Retour"), 0);
         flip();
         for (;;) {
             event e = input_wait(-1);
@@ -286,9 +286,9 @@ static void detail(paper *pp, int is_saved) {
                     snprintf(part, sizeof part, "%s.part", out);
                     snprintf(url, sizeof url, "https://arxiv.org/pdf/%s", p.id);
                     unlink(part);
-                    if (curl(url, part, "Downloading...")) {
+                    if (curl(url, part, tr("Downloading...", "T\xC3\xA9l\xC3\xA9" "chargement..."))) {
                         unlink(part);
-                        toast("The download failed. Is Wi-Fi on?");
+                        toast(tr("The download failed. Is Wi-Fi on?", "Le t\xC3\xA9l\xC3\xA9" "chargement a \xC3\xA9" "chou\xC3\xA9. Le Wi-Fi est-il activ\xC3\xA9 ?"));
                         sleep(2);
                         break;
                     }
@@ -346,14 +346,14 @@ int main(void) {
         if (top + per < nsaved && hit(next_b, e.x, e.y)) { top += per; continue; }
         if (hit(entry_r, e.x, e.y)) {
             char buf[80] = "", id[64];
-            if (!text_entry("arXiv", "Paper number, like 1706.03762", buf, sizeof buf, 0)) continue;
-            if (normalise(buf, id, sizeof id)) { toast("That doesn't look like an arXiv number."); sleep(2); continue; }
+            if (!text_entry("arXiv", tr("Paper number, like 1706.03762", "Num\xC3\xA9ro d'article, ex. 1706.03762"), buf, sizeof buf, 0)) continue;
+            if (normalise(buf, id, sizeof id)) { toast(tr("That doesn't look like an arXiv number.", "Ce n'est pas un num\xC3\xA9ro arXiv valide.")); sleep(2); continue; }
             int k = find_saved(id);
             if (k >= 0) { detail(&saved[k], 1); continue; }
             paper p;
             int r = fetch_meta(id, &p);
-            if (r == -1) { toast("Couldn't reach arXiv. Is Wi-Fi on?"); sleep(2); continue; }
-            if (r == -2) { toast("arXiv has no paper with that number."); sleep(2); continue; }
+            if (r == -1) { toast(tr("Couldn't reach arXiv. Is Wi-Fi on?", "Impossible de joindre arXiv. Le Wi-Fi est-il activ\xC3\xA9 ?")); sleep(2); continue; }
+            if (r == -2) { toast(tr("arXiv has no paper with that number.", "arXiv n'a aucun article avec ce num\xC3\xA9ro.")); sleep(2); continue; }
             detail(&p, 0);
             continue;
         }

@@ -59,6 +59,23 @@ def local_zone():
 LOCAL = local_zone()
 
 
+def load_lang():
+    for path in ("/mnt/us/linux/lang", "/etc/own/lang"):
+        try:
+            with open(path) as f:
+                return "fr" if f.read().strip().lower().startswith("fr") else "en"
+        except OSError:
+            pass
+    return "en"
+
+
+LANG = load_lang()
+
+
+def tr(en, fr):
+    return fr if LANG == "fr" else en
+
+
 def read_conf(path=CONF):
     """key = value lines; ics may repeat. Lines starting with # are comments."""
     conf = {"ics": []}
@@ -94,22 +111,22 @@ def get(url, headers=None, data=None):
 def wmo_icon(code):
     code = int(code)
     if code == 0:
-        return "sun", "Clear"
+        return "sun", tr("Clear", "Dégagé")
     if code in (1, 2):
-        return "partly", "Partly cloudy"
+        return "partly", tr("Partly cloudy", "Partiellement nuageux")
     if code == 3:
-        return "cloud", "Overcast"
+        return "cloud", tr("Overcast", "Couvert")
     if code in (45, 48):
-        return "fog", "Fog"
+        return "fog", tr("Fog", "Brouillard")
     if 51 <= code <= 57:
-        return "rain", "Drizzle"
+        return "rain", tr("Drizzle", "Bruine")
     if 61 <= code <= 67 or 80 <= code <= 82:
-        return "rain", "Rain" if code < 80 else "Showers"
+        return "rain", tr("Rain", "Pluie") if code < 80 else tr("Showers", "Averses")
     if 71 <= code <= 77 or code in (85, 86):
-        return "snow", "Snow"
+        return "snow", tr("Snow", "Neige")
     if code >= 95:
-        return "storm", "Thunderstorm"
-    return "cloud", "Cloudy"
+        return "storm", tr("Thunderstorm", "Orage")
+    return "cloud", tr("Cloudy", "Nuageux")
 
 
 def weather(conf, out):
@@ -273,7 +290,7 @@ def calendars(conf, out, now, errors):
         try:
             text = get(url).decode("utf-8", "replace")
         except Exception as e:
-            errors.append(["error", "Calendar", clean(e)[:120]])
+            errors.append(["error", tr("Calendar", "Calendrier"), clean(e)[:120]])
             continue
         overrides, masters = {}, []
         for ev in vevents(text):
@@ -294,7 +311,7 @@ def calendars(conf, out, now, errors):
                 length = parse_duration(ev["DURATION"][0][0]) or dt.timedelta()
             else:
                 length = dt.timedelta(days=1) if allday else dt.timedelta()
-            title = unescape(ev.get("SUMMARY", [("(no title)", {})])[0][0])
+            title = unescape(ev.get("SUMMARY", [(tr("(no title)", "(sans titre)"), {})])[0][0])
             where = unescape(ev.get("LOCATION", [("", {})])[0][0])
             cancelled = ev.get("STATUS", [("", {})])[0][0].upper() == "CANCELLED"
             uid = ev.get("UID", [("", {})])[0][0]
@@ -342,20 +359,20 @@ def server(conf, out):
 def action(conf, ident):
     base = conf.get("server", "").rstrip("/")
     if not base:
-        print("No server in dashboard.conf")
+        print(tr("No server in dashboard.conf", "Aucun serveur dans dashboard.conf"))
         return 1
     try:
         raw = get(base + "/action/" + urllib.parse.quote(ident, safe=""), server_headers(conf), data=b"")
         reply = json.loads(raw or b"{}")
-        print(clean(reply.get("message") or "Done"))
+        print(clean(reply.get("message") or tr("Done", "Terminé")))
         return 0 if reply.get("ok", True) else 1
     except urllib.error.HTTPError as e:
         try:  # the server's own words, such as a wrong token
             print(clean(json.loads(e.read())["message"]))
         except Exception:
-            print("The server said %d %s" % (e.code, clean(e.reason)))
+            print(tr("The server said %d %s", "Le serveur a répondu %d %s") % (e.code, clean(e.reason)))
     except Exception as e:
-        print(clean(e)[:120] or "Couldn't reach the server")
+        print(clean(e)[:120] or tr("Couldn't reach the server", "Impossible de joindre le serveur"))
     return 1
 
 
@@ -366,9 +383,9 @@ def fetch(conf):
     out, errors = [["updated", int(time.time())]], []
     if conf.get("place"):
         out.append(["place", clean(conf["place"])])
-    for name, job in (("Weather", lambda: weather(conf, out)),
-                      ("Calendar", lambda: calendars(conf, out, now, errors)),
-                      ("Server", lambda: server(conf, out))):
+    for name, job in ((tr("Weather", "Météo"), lambda: weather(conf, out)),
+                      (tr("Calendar", "Calendrier"), lambda: calendars(conf, out, now, errors)),
+                      (tr("Server", "Serveur"), lambda: server(conf, out))):
         try:
             job()
         except Exception as e:
