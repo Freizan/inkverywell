@@ -9,15 +9,34 @@ cd "$(dirname "$0")/.."
 M=downloads/models
 mkdir -p $M
 HF=https://huggingface.co/bartowski
+sha256_ok() { # file expected
+    if command -v sha256sum >/dev/null 2>&1; then
+        printf '%s  %s\n' "$2" "$1" | sha256sum -c >/dev/null 2>&1
+    else
+        printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c >/dev/null 2>&1
+    fi
+}
 get() { # repo file sha256 target
     # Downloaded under .part and renamed when complete, so a stopped download
     # is carried on next time instead of being taken for the whole file.
-    if [ ! -f "$M/$2" ]; then
-        curl -fL --retry 3 -C - -o "$M/$2.part" "$HF/$1/resolve/main/$2"
-        mv "$M/$2.part" "$M/$2"
+    if [ -s "$M/$2" ] && ! sha256_ok "$M/$2" "$3"; then
+        echo "Checksum mismatch for $M/$2, removing it" >&2
+        rm -f "$M/$2"
     fi
-    echo "$3  $M/$2" | shasum -a 256 -c || { echo "$M/$2 does not match its checksum: delete it and run this again" >&2; exit 1; }
-    if [ "$PUSH" = 1 ]; then tools/push.sh "$M/$2:/mnt/us/linux/models/$4:644"; fi
+    for attempt in 1 2; do
+        if [ ! -s "$M/$2" ]; then
+            curl -fL --retry 3 -C - -o "$M/$2.part" "$HF/$1/resolve/main/$2" || continue
+            mv "$M/$2.part" "$M/$2"
+        fi
+        if sha256_ok "$M/$2" "$3"; then
+            if [ "$PUSH" = 1 ]; then tools/push.sh "$M/$2:/mnt/us/linux/models/$4:644"; fi
+            return 0
+        fi
+        echo "Checksum mismatch for $M/$2 (attempt $attempt), removing it" >&2
+        rm -f "$M/$2"
+    done
+    echo "Could not fetch $M/$2 with a valid checksum" >&2
+    exit 1
 }
 PUSH=0
 if [ "$1" = --push ]; then PUSH=1; ./ssh.sh 'mkdir -p /mnt/us/linux/models'; fi

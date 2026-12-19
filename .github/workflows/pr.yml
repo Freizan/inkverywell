@@ -71,7 +71,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: downloads
-          key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'build-rootfs.sh') }}
+          key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'tools/packages.conf', 'tools/apkindex.sha256', 'build-rootfs.sh') }}
           restore-keys: |
             downloads-
       - name: Cross-build and verify the ${{ matrix.target }} package
