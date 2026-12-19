@@ -1,14 +1,14 @@
-# Every push and pull request runs the tests under ASan and UBSan and builds
-# the Kindle install package (all apps, Quill, Doom and the Linux image) as a
-# downloadable artifact. A v* tag, or running the workflow by hand with a
-# version, also publishes the package as a GitHub release.
+# Every push to main and every release tag runs the tests under ASan and
+# UBSan and builds the Kindle install package (all apps, Quill, Doom and the
+# Linux image) as a downloadable artifact. Pull requests are verified before
+# merge by the stricter PR Gate workflow. A v* tag, or running the workflow by
+# hand with a version, also publishes the package as a GitHub release.
 name: Build
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
     inputs:
       version:
