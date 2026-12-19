@@ -139,14 +139,18 @@ static void sleep_once(void) {
 #define PASSCODE_FILE "/mnt/us/linux/passcode"
 #endif
 
-/* With a passcode set, the lock app asks for it: 0 when it was typed, 1
- * when the Kindle should sleep again. Anything else (no lock app, a crash)
- * lets the owner in rather than locking them out of their own Kindle. */
-static int unlocked(void) {
+/* With a passcode set, the lock app asks for it, unless the Kindle slept
+ * for less than the owner's grace (slept seconds, -1 to always ask). 1 lets
+ * the owner in, 0 sends the Kindle back to sleep. Anything but the lock
+ * app's "sleep again" (no lock app, a crash) lets the owner in rather than
+ * locking them out of their own Kindle. */
+static int unlocked(long slept) {
     if (access(PASSCODE_FILE, F_OK)) return 1;
+    char secs[24];
+    snprintf(secs, sizeof secs, "%ld", slept);
     pid_t pid = fork();
     if (pid == 0) {
-        execl("/usr/local/bin/lock", "lock", (char *)0);
+        execl("/usr/local/bin/lock", "lock", secs, (char *)0);
         _exit(127);
     }
     int st = 0;
@@ -154,12 +158,21 @@ static int unlocked(void) {
     return !WIFEXITED(st) || WEXITSTATUS(st) != 1;
 }
 
-/* Sleeps again until the passcode, if one is set, is typed. */
-static void lock_now(void) {
-    while (!unlocked()) {
+/* Sleeps again until the passcode, if one is set, is typed. A sleep from
+ * the lock screen always asks again. */
+static void lock_now(long slept) {
+    while (!unlocked(slept)) {
         input_drain(); /* the lock app already took the power button's press */
         sleep_once();
+        slept = -1;
     }
+}
+
+/* Seconds on a clock that keeps counting while the Kindle is suspended. */
+static long boot_secs(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return (long)t.tv_sec;
 }
 
 static void sleep_now(void) {
@@ -168,8 +181,9 @@ static void sleep_now(void) {
     int turned = screen_turned;
     screen_turn(UPRIGHT);
     snapshot page = snap(0, 0, W, H);
+    long asleep = boot_secs();
     sleep_once();
-    lock_now();
+    lock_now(boot_secs() - asleep);
     unsnap(&page);
     refresh_all();
     input_drain();

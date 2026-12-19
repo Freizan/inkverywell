@@ -271,7 +271,7 @@ int main(int argc, char **argv) {
     input_open();
     load_config();
     layout();
-    lock_now(); /* the passcode, if one is set, before anything shows */
+    lock_now(-1); /* the passcode, if one is set, before anything shows */
     draw_home(1);
     want_moves = 1; /* to follow an app being dragged */
     int drag = -1, over = -1, slider_dragging = 0, slider_previewed = 0;

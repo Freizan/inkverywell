@@ -1,7 +1,8 @@
 /* lock.h: the optional passcode, for the lock app and Settings. With one
- * set, the Kindle asks for it at boot and whenever it wakes: home and
- * sleep_now run the lock app (sleep.h). Settings sets, changes and turns it
- * off. Include it after ui.h.
+ * set, the Kindle asks for it at boot and whenever it wakes, unless it slept
+ * only a few minutes: home and sleep_now run the lock app (sleep.h).
+ * Settings sets, changes and turns it off, and sets those minutes. Include
+ * it after ui.h.
  *
  * Only a salted SHA-512 crypt hash is kept, in linux/passcode on the
  * Kindle's drive, the same way the SSH app keeps its password. An update
@@ -18,6 +19,12 @@
 #define PASSCODE_MAX 8
 #define FREE_TRIES 5      /* wrong codes in a row before the keys wait */
 #define LOCK_IDLE_MS 60000 /* the lock screen goes back to sleep after this */
+/* The minutes the Kindle may sleep and wake again without the passcode, set
+ * in Settings and kept next to it. 0 always asks. */
+#ifndef GRACE_FILE
+#define GRACE_FILE "/mnt/us/linux/passcode-grace"
+#endif
+#define GRACE_DEFAULT 5
 
 /* 4 to 8 digits. */
 static int passcode_valid(const char *code) {
@@ -93,6 +100,26 @@ static void lock_wrong(lock_state *s, long now) {
 }
 
 static void lock_right(void) { unlink(LOCK_STATE); }
+
+static int grace_load(void) {
+    int m = GRACE_DEFAULT;
+    FILE *f = fopen(GRACE_FILE, "r");
+    if (f) { if (fscanf(f, "%d", &m) != 1 || m < 0 || m > 24 * 60) m = GRACE_DEFAULT; fclose(f); }
+    return m;
+}
+
+static int grace_save(int minutes) {
+    FILE *f = save_begin(GRACE_FILE);
+    if (f) fprintf(f, "%d\n", minutes);
+    return save_end(f, GRACE_FILE, 1);
+}
+
+/* 1 when a wake after slept seconds may skip the passcode: a short sleep,
+ * and no wrong code since the last right one. slept is -1 at boot and after
+ * the lock screen itself went to sleep, which always ask. */
+static int lock_graced(long slept, int grace_minutes, int fails) {
+    return slept >= 0 && fails == 0 && slept < grace_minutes * 60L;
+}
 
 static int passcode_clear(void) {
     int bad = unlink(PASSCODE_FILE) != 0 && errno != ENOENT;

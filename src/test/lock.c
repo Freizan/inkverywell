@@ -1,10 +1,12 @@
 /* Host regression test for the passcode (lock.h): the saved hash and the
- * check against it, which codes are allowed, the wait after wrong codes and
- * the wrong-code count kept between apps. Usage: lock <scratch dir> */
+ * check against it, which codes are allowed, the wait after wrong codes, the
+ * wrong-code count kept between apps, and which wakes skip the passcode.
+ * Usage: lock <scratch dir> */
 #define _GNU_SOURCE
-static char passcode_path[600], state_path[600];
+static char passcode_path[600], state_path[600], grace_path[600];
 #define PASSCODE_FILE passcode_path
 #define LOCK_STATE state_path
+#define GRACE_FILE grace_path
 #include "../ui/ui.h"
 #include "../ui/lock.h"
 
@@ -102,14 +104,37 @@ static void wrong_codes(void) {
     check(s.fails == 0 && s.until == 0, "a negative count starts over");
 }
 
+static void grace(void) {
+    unlink(grace_path);
+    check(grace_load() == 5, "5 minutes until the owner picks");
+    check(grace_save(15) == 0 && grace_load() == 15, "15 minutes kept");
+    check(grace_save(0) == 0 && grace_load() == 0, "never skipping kept");
+    put(grace_path, "junk\n");
+    check(grace_load() == 5, "an unreadable setting is 5 minutes");
+    put(grace_path, "-1\n");
+    check(grace_load() == 5, "a negative setting is 5 minutes");
+
+    check(!lock_graced(-1, 5, 0), "boot always asks");
+    check(lock_graced(0, 5, 0), "a moment asleep");
+    check(lock_graced(299, 5, 0), "just under 5 minutes");
+    check(!lock_graced(300, 5, 0), "5 minutes asleep asks");
+    check(!lock_graced(4000, 5, 0), "an hour asleep asks");
+    check(lock_graced(59, 1, 0) && !lock_graced(60, 1, 0), "the 1 minute setting");
+    check(lock_graced(899, 15, 0) && !lock_graced(900, 15, 0), "the 15 minute setting");
+    check(!lock_graced(0, 0, 0), "never skipping");
+    check(!lock_graced(10, 5, 1), "a wrong code before the sleep asks");
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     snprintf(passcode_path, sizeof passcode_path, "%s/passcode", argv[1]);
     snprintf(state_path, sizeof state_path, "%s/lock", argv[1]);
+    snprintf(grace_path, sizeof grace_path, "%s/passcode-grace", argv[1]);
     codes();
     delays();
     hashes();
     wrong_codes();
+    grace();
     printf("PASS lock: %u checks\n", checks);
     return 0;
 }
