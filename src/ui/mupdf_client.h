@@ -114,11 +114,22 @@ static char last_open[1200], last_layout[200];
  * MuPDF can crash or hang on a damaged file. The helper is then started
  * again, with the open book reopened, and the command tried once more, so
  * one bad page or book doesn't leave every other one unreadable. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 3, 4)))
+#endif
+static int ask(char *reply, int n, const char *fmt, ...);
 static int ask(char *reply, int n, const char *fmt, ...) {
     char cmd[1200];
     va_list ap;
     va_start(ap, fmt);
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat-nonliteral"
+#endif
     vsnprintf(cmd, sizeof cmd - 1, fmt, ap);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
     va_end(ap);
     strcat(cmd, "\n");
     int is_open = !strncmp(cmd, "open\t", 5), is_layout = !strncmp(cmd, "layout\t", 7);
