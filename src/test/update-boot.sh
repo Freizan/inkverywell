@@ -165,6 +165,13 @@ install; touch "$D/ROLLBACK"; boot
 expect "old" "rollback without old" old old none
 gone ROLLBACK
 
+# Without a durable one-shot flag, the trial must not start.
+install; stage new; failing "mv */BOOT_OWN */BOOT_OWN.trying"
+expect "stock" "cannot disarm boot flag" old old none
+[ -f "$D/UPDATE_READY" ] || fail "could not disarm: staged update was lost"
+boot
+expect "new" "disarm on retry" new new old
+
 # Each step of the install fails, as on a drive that has turned bad. Before
 # UPDATE_TRYING nothing has moved, so this version boots and the update waits;
 # after it, the previous pair goes back in the same boot.

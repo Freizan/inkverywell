@@ -66,7 +66,9 @@ fi
 
 # One shot: until own-init re-arms the flag, a hang or crash makes the next boot stock.
 # The switched boot.sh finds it already moved.
-[ -f "$D/BOOT_OWN" ] && mv "$D/BOOT_OWN" "$D/BOOT_OWN.trying"
+if [ -f "$D/BOOT_OWN" ]; then
+    mv "$D/BOOT_OWN" "$D/BOOT_OWN.trying" || { echo "could not disarm boot flag, booting stock"; exit 1; }
+fi
 sync
 
 mounted() { grep -q " $1 " /proc/mounts; }
@@ -132,6 +134,13 @@ if ! mounted $R; then
     e2fsck -p "$IMG"
     if ! mount -o loop,noatime -t ext3 "$IMG" $R; then
         echo "mount failed"
+        # A failed loop mount can still attach the backing file. Never
+        # rename it or expose the userstore to USB until it is detached.
+        if ! release; then
+            echo "failed mount still holds the image; restarting"
+            reboot
+            exit 1
+        fi
         # A new image that does not even mount goes back at once. If that
         # fails too, BOOT_OWN.trying stays, so "Inkwell: start" retries it.
         if [ "${1-}" = switched ]; then

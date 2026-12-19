@@ -222,6 +222,11 @@ sh "$W/inkwell-update" download > "$W/out" 2>&1 || fail "download: $(cat "$W/out
 [ -f "$W/us/documents/Inkwell - roll back.sh" ] || fail "the library scripts were not copied"
 [ "$(cat "$U/alpine.img")" = running ] || fail "the running image changed"
 [ ! -e "$U/update" ] || fail "the download was left behind"
+# A second helper cannot cancel a staged update while the first owns it.
+mkdir "$W/new.lock"
+if sh "$W/inkwell-update" cancel > "$W/out" 2>&1; then fail "concurrent cancel succeeded"; fi
+[ -f "$U/UPDATE_READY" ] && [ -f "$U/alpine.img.new" ] || fail "concurrent cancel changed staged files"
+rmdir "$W/new.lock"
 
 # The owner's settings and apps went with it, and the release's own files
 # and apps are the new version's.
@@ -307,7 +312,7 @@ upd() {
     env ${LEAK:+"$LEAK=1"} FAIL_ON="${FAIL-}" CUT_AT="${CUT-}" sh -c 'echo $$ > "$1"; shift; exec sh "$@"' _ "$W/victim" "$W/inkwell-update" "$@" > "$W/out" 2>&1
 }
 loop_open() { [ -f "$LOOP/backing_file" ]; }
-reboot() { rm -rf "$W/sys/block"; }
+reboot() { rm -rf "$W/sys/block" "$W/new.lock"; }
 clean() { # why: nothing was done while the loop held the image
     [ ! -s "$W/violations" ] || fail "$1: $(cat "$W/violations")"
 }

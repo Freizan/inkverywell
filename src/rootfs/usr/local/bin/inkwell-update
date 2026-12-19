@@ -315,6 +315,16 @@ channel() {
     esac
 }
 
+# Settings, SSH and own-init can call the helper at the same time. A
+# tmpfs lock keeps the staging files and loop mount under a single owner.
+LOCK=$NEW.lock
+if ! mkdir "$LOCK" 2>/dev/null; then
+    echo "Another software update operation is active. Try again or restart."
+    exit 1
+fi
+trap 'rmdir "$LOCK"' EXIT
+trap 'exit 1' HUP INT TERM
+
 case "$1" in
 check | download | cancel | rollback) "$1" ;;
 channel) channel "${2-}" ;;

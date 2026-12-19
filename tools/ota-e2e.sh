@@ -16,6 +16,12 @@ cleanup() {
     for m in "$W/check" "$W/new"; do
         if grep -qs " $m " /proc/mounts; then sudo umount -d "$m" || :; fi
     done
+    for m in "$W/check" "$W/new"; do
+        if grep -qs " $m " /proc/mounts; then
+            echo "ota-e2e: retaining $W because $m is still mounted" >&2
+            return 1
+        fi
+    done
     sudo rm -rf "$W"
 }
 trap cleanup EXIT HUP INT TERM
