@@ -447,7 +447,7 @@ int multipart_upload(const fs_config *cfg, http_conn *c, const char *path_hint, 
             }
             staged_file *sf = &files[nfiles++];
             snprintf(sf->tmp, sizeof sf->tmp, "%s", tmp);
-            snprintf(sf->name, sizeof sf->name, "%s", clean);
+            memcpy(sf->name, clean, strlen(clean) + 1);
             sf->size = sink.written;
             more = rnext;
         } else if (!strcmp(field_name, "path")) {
