@@ -20,16 +20,6 @@
 #define KEYS_FILE "/root/.ssh/authorized_keys"
 #define PORT 2022
 
-static int ip_of(const char *ifname, char *out) {
-    struct ifreq r;
-    int s = socket(AF_INET, SOCK_DGRAM, 0), ok = -1;
-    memset(&r, 0, sizeof r);
-    strncpy(r.ifr_name, ifname, IFNAMSIZ - 1);
-    if (s >= 0 && ioctl(s, SIOCGIFADDR, &r) == 0) { strcpy(out, inet_ntoa(((struct sockaddr_in *)&r.ifr_addr)->sin_addr)); ok = 0; }
-    if (s >= 0) close(s);
-    return ok;
-}
-
 /* Runs ssh-wifi with one argument and waits for it. */
 static int helper(const char *arg) {
     pid_t pid = fork();

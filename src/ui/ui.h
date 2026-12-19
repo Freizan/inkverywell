@@ -7,6 +7,7 @@
 #include "gfx.h"
 #include "icons.h"
 #include "sleep.h"
+#include "sysutil.h"
 
 #define MARGIN 56
 #define HEADER_H 150
