@@ -41,6 +41,8 @@
 #define VIEW_H (H - FOOT)
 
 #include "readerstyle.h"
+#include "mupdf_client.h"
+#include "comic_panels.h"
 #include "wordsel.h"
 #include "stardict.h"
 #include "lookup.h"
@@ -53,123 +55,6 @@ static const int EMS[] = {20, 24, 27, 30, 34, 38, 44, 52};
 /* Orientation, for each book, in the order of eink.h's UPRIGHT,
  * TURNED_RIGHT and TURNED_LEFT. */
 static const char *const TURNS[] = {"Upright", "Turned right", "Turned left"};
-
-/* ---- the render helper ----------------------------------------------------------- */
-
-static int rin = -1, rout = -1;
-static pid_t rpid;
-static char rbuf[65536];
-static int rlen;
-
-/* MuPDF's answers go through a pseudo-terminal rather than a pipe: on a
- * pipe the C library holds output back in a buffer, and later answers only
- * arrived when mutool quit. A terminal is flushed at every line. */
-static void helper_start(void) {
-    int to[2], m, sl;
-    if (pipe(to) || openpty(&m, &sl, 0, 0, 0)) return;
-    struct termios t;
-    tcgetattr(sl, &t);
-    cfmakeraw(&t);
-    tcsetattr(sl, TCSANOW, &t);
-    rpid = fork();
-    if (rpid == 0) {
-        dup2(to[0], 0);
-        dup2(sl, 1);
-        close(to[1]);
-        close(m);
-        close(sl);
-        int null = open("/dev/null", O_WRONLY);
-        dup2(null, 2);
-        execlp("mutool", "mutool", "run", "/usr/local/share/inkwell/render.js", (char *)0);
-        _exit(127);
-    }
-    close(to[0]);
-    close(sl);
-    rin = to[1];
-    rout = m;
-    rlen = 0;
-}
-static void helper_stop(void) {
-    if (rin >= 0) close(rin);
-    if (rout >= 0) close(rout);
-    /* SIGKILL, since this also ends a helper that has hung */
-    if (rpid > 0) { kill(rpid, SIGKILL); waitpid(rpid, 0, 0); }
-    rin = rout = -1;
-    rpid = 0;
-}
-
-/* How long one answer may take. It only has to catch a hung helper, so it
- * is generous. Opening and laying out a book have no limit, as before: a
- * long EPUB on this processor can take minutes, and that is not a hang. */
-#define HELPER_TIMEOUT_MS 180000
-static int helper_timeout = HELPER_TIMEOUT_MS;
-
-static int helper_line(char *out, int n) {
-    for (;;) {
-        char *nl = memchr(rbuf, '\n', rlen);
-        if (nl) {
-            int len = nl - rbuf;
-            snprintf(out, n, "%.*s", len, rbuf);
-            memmove(rbuf, nl + 1, rlen - len - 1);
-            rlen -= len + 1;
-            return 1;
-        }
-        if (rlen >= (int)sizeof rbuf - 1) rlen = 0;
-        struct pollfd p = {rout, POLLIN, 0};
-        int got;
-        do got = rout < 0 ? -1 : poll(&p, 1, helper_timeout); while (got < 0 && errno == EINTR);
-        if (got <= 0) return 0;
-        int r = read(rout, rbuf + rlen, sizeof rbuf - 1 - rlen);
-        if (r <= 0) return 0;
-        rlen += r;
-    }
-}
-
-/* One command and its answer: 1 for ok, 0 for an error answer, -1 when the
- * helper is gone or stopped answering. */
-static int ask_once(char *reply, int n, const char *cmd) {
-    reply[0] = 0;
-    if (rin < 0 || write(rin, cmd, strlen(cmd)) < 0) return -1;
-    if (!helper_line(reply, n)) return -1;
-    return !strncmp(reply, "ok", 2);
-}
-
-/* The open document and its layout, replayed into a new helper. */
-static char last_open[1200], last_layout[200];
-
-/* Sends one command and reads the answer. Returns 1 when it starts with ok.
- * MuPDF can crash or hang on a damaged file. The helper is then started
- * again, with the open book reopened, and the command tried once more, so
- * one bad page or book doesn't leave every other one unreadable. */
-static int ask(char *reply, int n, const char *fmt, ...) {
-    char cmd[1200];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(cmd, sizeof cmd - 1, fmt, ap);
-    va_end(ap);
-    strcat(cmd, "\n");
-    int is_open = !strncmp(cmd, "open\t", 5), is_layout = !strncmp(cmd, "layout\t", 7);
-    helper_timeout = is_open || is_layout ? -1 : HELPER_TIMEOUT_MS;
-    int r = ask_once(reply, n, cmd);
-    if (r < 0) {
-        char tmp[256];
-        fprintf(stderr, "books: render helper failed, restarting it\n");
-        helper_stop();
-        helper_start();
-        rlen = 0;
-        /* A book that broke the helper while opening would only do it
-         * again, so that is not retried. The fresh helper serves the next. */
-        int t = helper_timeout;
-        helper_timeout = -1; /* reopening is an open and a layout */
-        if (is_open) r = -1;
-        else if (last_open[0] && ask_once(tmp, sizeof tmp, last_open) != 1) r = -1;
-        else if (!is_layout && last_layout[0] && ask_once(tmp, sizeof tmp, last_layout) != 1) r = -1;
-        else { helper_timeout = t; r = ask_once(reply, n, cmd); }
-    }
-    if (r == 1 && is_open) { snprintf(last_open, sizeof last_open, "%s", cmd); last_layout[0] = 0; }
-    if (r == 1 && is_layout) snprintf(last_layout, sizeof last_layout, "%s", cmd);
-    return r == 1;
-}
 
 /* The i-th tab-separated field of a line. */
 static void field(const char *line, int i, char *out, int n) {
@@ -184,8 +69,6 @@ static int field_int(const char *line, int i) { char b[32]; field(line, i, b, si
 static float field_float(const char *line, int i) { char b[32]; field(line, i, b, sizeof b); return (float)atof(b); }
 
 /* ---- grey images ------------------------------------------------------------------ */
-
-typedef struct { int w, h; unsigned char *px; } image;
 
 static int read_pgm(const char *path, image *im) {
     FILE *f = fopen(path, "rb");
@@ -388,96 +271,6 @@ static int content_box(int page, float pw, float ph, float *bx0, float *by0, flo
     free(colsum);
     free(t.px);
     return 0;
-}
-
-/* ---- comic panels ----------------------------------------------------------------- */
-
-/* Finds the panels on a comic page by cutting it along its gutters, the
- * blank strips between panels: first into rows, then each row into
- * columns, and again inside those, so the order is the reading order (top
- * to bottom, left to right). Gutters can be white or black; the page's
- * border says which. Works on a small render, in its pixels. */
-#define PN_MAX 23
-typedef struct { int x0, y0, x1, y1; } pbox;
-static const unsigned char *pn_px;
-static int pn_w, pn_dark, pn_gap;
-static pbox pn_out[64];
-static int pn_n;
-
-static int pn_ink(int x, int y) { int v = pn_px[y * pn_w + x]; return pn_dark ? v > 60 : v < 225; }
-static int pn_count(int vertical, int i, int a0, int a1) {
-    int n = 0;
-    for (int k = a0; k < a1; k++) n += vertical ? pn_ink(i, k) : pn_ink(k, i);
-    return n;
-}
-
-/* Shrinks a box to the ink inside it. 0 when nothing worth showing is left. */
-static int pn_trim(pbox *b) {
-    int tw = (b->x1 - b->x0) / 100, th = (b->y1 - b->y0) / 100;
-    while (b->y0 < b->y1 && pn_count(0, b->y0, b->x0, b->x1) <= tw) b->y0++;
-    while (b->y1 > b->y0 && pn_count(0, b->y1 - 1, b->x0, b->x1) <= tw) b->y1--;
-    while (b->x0 < b->x1 && pn_count(1, b->x0, b->y0, b->y1) <= th) b->x0++;
-    while (b->x1 > b->x0 && pn_count(1, b->x1 - 1, b->y0, b->y1) <= th) b->x1--;
-    return b->x1 - b->x0 > 6 && b->y1 - b->y0 > 6;
-}
-
-static void pn_cut(pbox b, int vertical, int depth) {
-    if (!pn_trim(&b)) return;
-    for (int pass = 0; pass < 2; pass++, vertical = !vertical) {
-        int a0 = vertical ? b.x0 : b.y0, a1 = vertical ? b.x1 : b.y1;
-        int c0 = vertical ? b.y0 : b.x0, c1 = vertical ? b.y1 : b.x1;
-        int tol = (c1 - c0) / 100; /* a balloon tail or a stray line may cross a gutter */
-        int cuts[33], nc = 0, start = a0, run = 0;
-        for (int i = a0; i < a1; i++) {
-            if (pn_count(vertical, i, c0, c1) <= tol) { run++; continue; }
-            if (run >= pn_gap && nc < 32) { cuts[nc++] = start; cuts[nc++] = i - run; start = i; }
-            run = 0;
-        }
-        if (nc == 0 || depth >= 5) continue;
-        if (nc < 32) { cuts[nc++] = start; cuts[nc++] = a1; }
-        for (int k = 0; k + 1 < nc; k += 2) {
-            pbox s = b;
-            if (vertical) { s.x0 = cuts[k]; s.x1 = cuts[k + 1]; } else { s.y0 = cuts[k]; s.y1 = cuts[k + 1]; }
-            pn_cut(s, !vertical, depth + 1);
-        }
-        return;
-    }
-    if (pn_n < (int)(sizeof pn_out / sizeof *pn_out)) pn_out[pn_n++] = b;
-}
-
-/* Fills out[] with the panels of a w x h grey image in reading order and
- * returns how many. Fewer than 2 means the page is best seen whole. */
-static int find_panels(const image *t, pbox *out) {
-    long edge = 0, ne = 0;
-    for (int x = 0; x < t->w; x++) { edge += t->px[x] + t->px[(t->h - 1) * t->w + x]; ne += 2; }
-    for (int y = 0; y < t->h; y++) { edge += t->px[y * t->w] + t->px[y * t->w + t->w - 1]; ne += 2; }
-    pn_px = t->px; pn_w = t->w; pn_dark = edge / ne < 110;
-    pn_gap = (t->w > t->h ? t->w : t->h) / 150;
-    if (pn_gap < 2) pn_gap = 2;
-    pn_n = 0;
-    pbox page = {0, 0, t->w, t->h};
-    pn_cut(page, 0, 0);
-    if (pn_n < 2) return 0;
-    /* Specks (a sound effect between panels, a page number) join the panel
-     * before them instead of getting a screen of their own. */
-    long area = 0;
-    for (int i = 0; i < pn_n; i++) area += (long)(pn_out[i].x1 - pn_out[i].x0) * (pn_out[i].y1 - pn_out[i].y0);
-    int n = 0;
-    for (int i = 0; i < pn_n; i++) {
-        pbox b = pn_out[i];
-        long a = (long)(b.x1 - b.x0) * (b.y1 - b.y0);
-        int tiny = a * 33 < area;
-        if (tiny && (n > 0 || i + 1 < pn_n)) {
-            pbox *m = n > 0 ? &out[n - 1] : &pn_out[i + 1];
-            if (b.x0 < m->x0) m->x0 = b.x0;
-            if (b.y0 < m->y0) m->y0 = b.y0;
-            if (b.x1 > m->x1) m->x1 = b.x1;
-            if (b.y1 > m->y1) m->y1 = b.y1;
-            continue;
-        }
-        if (n < PN_MAX) out[n++] = b;
-    }
-    return n >= 2 ? n : 0;
 }
 
 /* Renders the current page if needed and works out its parts. */
