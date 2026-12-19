@@ -28,26 +28,32 @@ echo "=== $(date) boot $*"
 # or "rolled-back"), and a boot.sh with an argument swaps nothing, so a drive
 # that has gone read-only cannot keep it swapping.
 
-# Puts the previous image and its boot.sh back, and drops anything staged.
+# Puts the previous image and its boot.sh back, then drops the markers and
+# anything staged. Fails, keeping every marker so the next boot tries again,
+# if a file cannot be moved back or a marker cannot be removed.
 roll_back() {
-    [ -f "$IMG.old" ] && mv -f "$IMG.old" "$IMG"
-    [ -f "$D/boot.sh.old" ] && mv -f "$D/boot.sh.old" "$D/boot.sh"
-    rm -f "$D/UPDATE_TRYING" "$D/ROLLBACK" "$D/UPDATE_READY" "$IMG.new" "$D/boot.sh.new"
+    if [ -f "$IMG.old" ]; then mv -f "$IMG.old" "$IMG" || return 1; fi
+    if [ -f "$D/boot.sh.old" ]; then mv -f "$D/boot.sh.old" "$D/boot.sh" || return 1; fi
+    sync
+    rm -f "$IMG.new" "$D/boot.sh.new" "$D/UPDATE_READY" "$D/ROLLBACK" "$D/UPDATE_TRYING" || return 1
     sync
 }
 
 # The first boot of a new image is its trial. Every release's own-init
 # re-arms BOOT_OWN once the home screen has stayed up, so a BOOT_OWN.trying
-# still here means the trial never got that far.
-if [ $# -eq 0 ] && [ -f "$D/UPDATE_TRYING" ] && [ ! -f "$D/BOOT_OWN.trying" ]; then
-    echo "update $(cat "$D/UPDATE_TRYING") confirmed"
-    rm -f "$D/UPDATE_TRYING"
-    sync
-fi
-if [ $# -eq 0 ] && { [ -f "$D/ROLLBACK" ] || [ -f "$D/UPDATE_TRYING" ]; }; then
-    echo "rolling back to the previous image"
-    roll_back
-    exec sh "$D/boot.sh" rolled-back
+# still here means the trial never got that far. If the previous version
+# cannot be put back, this boot is stock and the markers stay for the next.
+if [ $# -eq 0 ]; then
+    if [ -f "$D/ROLLBACK" ] || { [ -f "$D/UPDATE_TRYING" ] && [ -f "$D/BOOT_OWN.trying" ]; }; then
+        echo "rolling back to the previous image"
+        roll_back && exec sh "$D/boot.sh" rolled-back
+        echo "could not put the previous image back, booting stock"
+        exit 1
+    elif [ -f "$D/UPDATE_TRYING" ]; then
+        echo "update $(cat "$D/UPDATE_TRYING") confirmed"
+        rm -f "$D/UPDATE_TRYING" || echo "could not clear UPDATE_TRYING"
+        sync
+    fi
 fi
 
 # The home screen's "Kindle UI" button asks for one stock boot.
@@ -65,21 +71,37 @@ sync
 
 mounted() { grep -q " $1 " /proc/mounts; }
 
-# A staged update becomes alpine.img, and this boot is its trial. The old
-# fallback goes and UPDATE_TRYING comes before anything moves, so a power cut
-# part way leaves roll_back what it needs. The new boot.sh carries on.
+# Makes the staged update alpine.img, keeping the current pair as .old. The
+# old fallback goes and UPDATE_TRYING comes before anything moves, so a power
+# cut or a failed step part way leaves roll_back what it needs. Each step is
+# checked; boot.sh.old is written in full before it counts.
+install_update() {
+    rm -f "$IMG.old" "$D/boot.sh.old" "$D/boot.sh.old.part" || return 2
+    sync
+    mv -f "$D/UPDATE_READY" "$D/UPDATE_TRYING" || return 2
+    sync
+    cp "$D/boot.sh" "$D/boot.sh.old.part" || return 1
+    mv -f "$D/boot.sh.old.part" "$D/boot.sh.old" || return 1
+    mv -f "$D/boot.sh.new" "$D/boot.sh" || return 1
+    mv -f "$IMG" "$IMG.old" || return 1
+    mv -f "$IMG.new" "$IMG" || return 1
+    sync
+}
+
+# This boot is the update's trial, carried on by its own boot.sh. If a step
+# fails before UPDATE_TRYING, nothing has moved and the update waits for the
+# next boot; after it, the previous pair goes back.
 if [ $# -eq 0 ] && [ -f "$D/UPDATE_READY" ] && [ -f "$IMG.new" ] && [ -f "$D/boot.sh.new" ] && ! mounted $R; then
     echo "installing update $(cat "$D/UPDATE_READY")"
-    rm -f "$IMG.old" "$D/boot.sh.old"
-    sync
-    mv -f "$D/UPDATE_READY" "$D/UPDATE_TRYING"
-    sync
-    cp "$D/boot.sh" "$D/boot.sh.old"
-    mv -f "$D/boot.sh.new" "$D/boot.sh"
-    mv -f "$IMG" "$IMG.old"
-    mv -f "$IMG.new" "$IMG"
-    sync
-    exec sh "$D/boot.sh" switched
+    install_update
+    case $? in
+    0) exec sh "$D/boot.sh" switched ;;
+    2) echo "could not start installing the update, booting this version" ;;
+    *) echo "installing the update failed, rolling back"
+        roll_back && exec sh "$D/boot.sh" rolled-back
+        echo "could not put the previous image back, booting stock"
+        exit 1 ;;
+    esac
 fi
 
 # Stops everything in our system and fully lets go of alpine.img. Fails if the
@@ -110,9 +132,14 @@ if ! mounted $R; then
     e2fsck -p "$IMG"
     if ! mount -o loop,noatime -t ext3 "$IMG" $R; then
         echo "mount failed"
+        # A new image that does not even mount goes back at once. If that
+        # fails too, BOOT_OWN.trying stays, so "Inkwell: start" retries it.
+        if [ "${1-}" = switched ]; then
+            roll_back && exec sh "$D/boot.sh" rolled-back
+            echo "could not put the previous image back, booting stock"
+            exit 1
+        fi
         rearm
-        # A new image that does not even mount goes back at once.
-        [ "${1-}" = switched ] && roll_back && exec sh "$D/boot.sh" rolled-back
         exit 1
     fi
 fi
