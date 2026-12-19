@@ -233,7 +233,7 @@ int fs_list(const fs_config *c, const char *vpath, fs_listing *out, fs_err *err)
         int isdir = S_ISDIR(st.st_mode);
         if (!isdir && !S_ISREG(st.st_mode)) continue; /* never offer symlinks or devices */
         fs_entry *e = &ent[n];
-        snprintf(e->name, sizeof e->name, "%s", de->d_name);
+        memcpy(e->name, de->d_name, strlen(de->d_name) + 1);
         e->dir = isdir;
         e->size = isdir ? 0 : (unsigned long long)st.st_size;
         e->mtime = (long long)st.st_mtime;
