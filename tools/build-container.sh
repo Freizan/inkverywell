@@ -19,7 +19,7 @@ LABEL=""
 "$RUNNER" build $LABEL -t "$IMAGE" - <<'EOF'
 FROM alpine:3.24
 RUN apk add --no-cache \
-    git clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra \
+    git linux-headers gcc compiler-rt clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra \
     perl-utils curl zip binutils shellcheck nodejs
 WORKDIR /src
 EOF
