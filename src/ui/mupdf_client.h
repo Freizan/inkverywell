@@ -108,7 +108,7 @@ static int ask_once(char *reply, int n, const char *cmd) {
 }
 
 /* The open document and its layout, replayed into a new helper. */
-static char last_open[1200], last_layout[200];
+static char last_open[1200], last_layout[1200];
 
 /* Sends one command and reads the answer. Returns 1 when it starts with ok.
  * MuPDF can crash or hang on a damaged file. The helper is then started
