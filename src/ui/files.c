@@ -120,10 +120,13 @@ static int jbool(const char *json, const char *key) {
 static int running, pin_required;
 static char url[128], pin[16];
 static long remaining, idle_s, lib_files;
+static time_t next_poll;
 
 static void read_state(void) {
     char json[2048];
     if (helper_run("status", "--json", json, sizeof json) < 0) json[0] = 0;
+    /* Polling the binary is expensive on the Kindle; only do it every 5 s. */
+    next_poll = time(0) + 5;
     char state[32] = "stopped";
     jstr(json, "state", state, sizeof state);
     running = !strcmp(state, "running");
@@ -344,8 +347,17 @@ int main(void) {
             return 0;
         }
         if (e.type == EV_NONE) {
-            if (time(0) - last_tick < 1) continue;
-            last_tick = time(0);
+            time_t now = time(0);
+            if (now - last_tick < 1) continue;
+            long elapsed = (long)(now - last_tick);
+            last_tick = now;
+            if (on && remaining > 0) {
+                remaining = remaining > elapsed ? remaining - elapsed : 0;
+                redraw_countdown();
+            }
+            /* Update from fileserver every 5 s, or at once when the local
+             * countdown reaches zero so a stopped server is noticed. */
+            if (now < next_poll && !(on && remaining == 0)) continue;
             int was_url = url[0] != 0;
             char old_url[128], old_pin[16];
             snprintf(old_url, sizeof old_url, "%s", url);
