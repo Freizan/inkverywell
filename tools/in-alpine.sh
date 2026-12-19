@@ -50,6 +50,6 @@ exec "$RUNNER" "$@" "$IMAGE" sh -c \
      if command -v clang >/dev/null 2>&1 && command -v shellcheck >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
          :
      else
-         apk add -q --no-cache git clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra perl-utils curl zip binutils shellcheck nodejs
+         apk add -q --no-cache git linux-headers gcc compiler-rt clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra perl-utils curl zip binutils shellcheck nodejs
      fi
      $CMD"
