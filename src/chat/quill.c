@@ -130,9 +130,9 @@ static void draw_chat(void) {
     fill(0, TOP, W, CHAT_B - TOP, WHITE);
     if (!nmsgs) {
         icon("quill", W / 2, TOP + 120, 180);
-        text_center(&f_serif_bold, 80, W / 2, TOP + 220, "Quill", BLACK);
-        text_center(&f_ui, 32, W / 2, TOP + 330, smart ? "the smart model, slower" : "the quick model", 0x60);
-        text_center(&f_ui, 28, W / 2, TOP + 380, "runs on this Kindle, nothing leaves it", 0x80);
+        text_center(&f_ui_bold, 72, W / 2, TOP + 220, "Quill", BLACK);
+        text_center(&f_ui, 32, W / 2, TOP + 330, smart ? tr("the smart model, slower", "le mod\xC3\xA8le intelligent, plus lent") : tr("the quick model", "le mod\xC3\xA8le rapide"), 0x60);
+        text_center(&f_ui, 28, W / 2, TOP + 380, tr("runs on this Kindle, nothing leaves it", "tourne sur ce Kindle, rien n'en sort"), 0x80);
         return;
     }
     int y = CHAT_B;
@@ -173,10 +173,11 @@ static void draw_field(const char *buf) {
     while (*p && text_width(&f_ui, 38, p) > w - 90) { p++; while ((*p & 0xC0) == 0x80) p++; }
     snprintf(fit, sizeof fit, "%s", p);
     if (!buf[0] && !busy) {
-        const char *hint = model_dead ? "The model stopped."
-                         : ready ? "Message Quill" : "Quill is waking up...";
+        const char *hint = model_dead ? tr("The model stopped.", "Le mod\xC3\xA8le s'est arr\xC3\xAAt\xC3\xA9.")
+                         : ready ? tr("Message Quill", "\xC3\x89" "crire \xC3\xA0 Quill")
+                                 : tr("Quill is waking up...", "Quill se r\xC3\xA9veille...");
         text(&f_ui, 38, x + 54, FIELD_Y2 + 28, hint, 0x80);
-    } else if (busy && !buf[0]) text(&f_ui, 38, x + 54, FIELD_Y2 + 28, "Quill is writing...", 0x80);
+    } else if (busy && !buf[0]) text(&f_ui, 38, x + 54, FIELD_Y2 + 28, tr("Quill is writing...", "Quill \xC3\xA9" "crit..."), 0x80);
     int end = buf[0] ? text(&f_ui, 38, x + 40, FIELD_Y2 + 28, fit, BLACK) : x + 40;
     if (!busy) fill(end + 3, FIELD_Y2 + 24, 4, 52, BLACK);
 }
@@ -187,13 +188,13 @@ static void draw_header(void) {
     ring(cx, cy, 34, 3, BLACK);
     line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
     line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
-    text(&f_serif_bold, 76, back_btn.x + 110, 38, "Quill", BLACK);
+    text(&f_ui_bold, 58, back_btn.x + 114, 48, "Quill", BLACK);
     new_btn = (rect){W - MARGIN - 200, 42, 200, 76};
     model_btn = (rect){W - MARGIN - 420, 42, 200, 76};
     stop_btn = (rect){0, 0, 0, 0};
-    if (busy) { stop_btn = new_btn; pill(stop_btn, "Stop", 1); }
-    else pill(new_btn, "New chat", 0);
-    pill(model_btn, smart ? "smart" : "quick", 0);
+    if (busy) { stop_btn = new_btn; pill(stop_btn, tr("Stop", "Arr\xC3\xAAter"), 1); }
+    else pill(new_btn, tr("New chat", "Nouvelle discussion"), 0);
+    pill(model_btn, smart ? tr("smart", "pr\xC3\xA9" "cis") : tr("quick", "rapide"), 0);
     fill(MARGIN, TOP - 2, W - 2 * MARGIN, 2, BLACK);
 }
 
@@ -212,7 +213,7 @@ int main(int argc, char **argv) {
     llm_start();
 
     char input[1024] = "", lnbuf[1024];
-    kb_enter_label = "send";
+    kb_enter_label = tr("send", "envoyer");
     fill(0, 0, W, H, WHITE);
     draw_header();
     draw_chat();
@@ -245,7 +246,7 @@ int main(int argc, char **argv) {
             } else if (kind == LLM_LINE_END) {
                 if (busy) {
                     busy = 0;
-                    if (nmsgs && !msgs[nmsgs - 1].text[0]) append_last("(no answer)");
+                    if (nmsgs && !msgs[nmsgs - 1].text[0]) append_last(tr("(no answer)", "(pas de r\xC3\xA9ponse)"));
                     draw_header();
                     draw_chat();
                     draw_field(input);
@@ -253,7 +254,7 @@ int main(int argc, char **argv) {
                     chat_dirty = 0;
                 }
             } else if (kind == LLM_LINE_ERROR) {
-                add_msg(0, "Something went wrong with the model.");
+                add_msg(0, tr("Something went wrong with the model.", "Le mod\xC3\xA8le a rencontr\xC3\xA9 un probl\xC3\xA8me."));
                 busy = 0;
                 draw_header();
                 draw_chat();
@@ -267,9 +268,9 @@ int main(int argc, char **argv) {
             llm_stop();
             if (busy) {
                 busy = 0;
-                if (nmsgs && !msgs[nmsgs - 1].text[0]) append_last("(model stopped)");
+                if (nmsgs && !msgs[nmsgs - 1].text[0]) append_last(tr("(model stopped)", "(mod\xC3\xA8le arr\xC3\xAAt\xC3\xA9)"));
             } else if (!nmsgs) {
-                add_msg(0, "The model stopped. Close and reopen Quill.");
+                add_msg(0, tr("The model stopped. Close and reopen Quill.", "Le mod\xC3\xA8le s'est arr\xC3\xAAt\xC3\xA9. Fermez et rouvrez Quill."));
             }
             draw_header();
             draw_chat();

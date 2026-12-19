@@ -153,7 +153,8 @@ static void pad_keys(int off) {
         rrect_fill(r.x, r.y, r.w, r.h, 22, ok ? BLACK : WHITE);
         rrect_line(r.x + 1.5f, r.y + 1.5f, r.w - 3, r.h - 3, 20.5f, 3, off ? 0xC0 : BLACK);
         int px = word ? 40 : 66;
-        text_center(word ? &f_ui_bold : &f_ui, px, r.x + r.w / 2, r.y + (r.h - px) / 2 - px / 8, pad_labels[i],
+        const char *label = i == PAD_DEL ? tr("del", "suppr") : i == PAD_OK ? "OK" : pad_labels[i];
+        text_center(word ? &f_ui_bold : &f_ui, px, r.x + r.w / 2, r.y + (r.h - px) / 2 - px / 8, label,
                     ok ? WHITE : off ? 0xB0 : BLACK);
     }
 }
@@ -172,7 +173,7 @@ static void pad_dots(int n) {
 /* The keys wait until mono_ms() reaches until, counting down. */
 static void pad_wait_message(long until) {
     char msg[64];
-    snprintf(msg, sizeof msg, "Try again in %ld s", (until - mono_ms() + 999) / 1000);
+    snprintf(msg, sizeof msg, (ui_lang() == LANG_FR ? "R\xC3\xA9" "essayez dans %ld s" : "Try again in %ld s"), (until - mono_ms() + 999) / 1000);
     pad_message(msg);
 }
 
@@ -189,7 +190,7 @@ static int keypad(const char *title, const char *msg, char *code, int settings, 
     else {
         fill(0, 0, W, H, WHITE);
         text_center(&f_serif_bold, 96, W / 2, 140, title, BLACK);
-        text_center(&f_ui, 28, W / 2, H - 110, "Forgot it? See Passcode in the Inkwell README", 0x70);
+        text_center(&f_ui, 28, W / 2, H - 110, tr("Forgot it? See Passcode in the Inkwell README", "Code oubli\xC3\xA9 ? Voir Code d\'acc\xC3\xA8s dans le README Inkwell"), 0x70);
     }
     if (off) pad_wait_message(until);
     else pad_message(msg);

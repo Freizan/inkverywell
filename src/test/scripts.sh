@@ -6,9 +6,7 @@ set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 W=$(mktemp -d)
 cleanup() {
-    for pf in "$W/ssh-run/dropbear-wifi.pid"; do
-        [ -f "$pf" ] && kill "$(cat "$pf")" 2>/dev/null || true
-    done
+    [ -f "$W/ssh-run/dropbear-wifi.pid" ] && kill "$(cat "$W/ssh-run/dropbear-wifi.pid")" 2>/dev/null || true
     if [ -f "$W/sleep.pids" ]; then
         while read -r a b; do
             [ -n "${a:-}" ] && kill "$a" 2>/dev/null || true

@@ -124,7 +124,9 @@ static int fetch(const char *url) {
 }
 
 static void say_failure(int rc) {
-    toast(rc == 22 ? "The server refused. Check library.conf." : rc == -2 ? "That address is not an OPDS catalogue." : "The server did not answer. Is Wi-Fi on?");
+    toast(rc == 22 ? tr("The server refused. Check library.conf.", "Le serveur a refus\xC3\xA9. V\xC3\xA9rifiez library.conf.")
+          : rc == -2 ? tr("That address is not an OPDS catalogue.", "Cette adresse n'est pas un catalogue OPDS.")
+                     : tr("The server did not answer. Is Wi-Fi on?", "Le serveur n'a pas r\xC3\xA9pondu. Le Wi-Fi est-il actif ?"));
     sleep(2);
 }
 
@@ -195,17 +197,17 @@ static rect next_rect(void) { return (rect){W - MARGIN - 240, H - 120, 240, 90};
 static int has_more(void) { return top + per_page() < feed.n || feed.next[0]; }
 
 static void draw_main(void) {
-    header("Library");
+    header(tr("Library", "Biblioth\xC3\xA8que"));
     int ly = list_y();
     if (feed.search[0]) {
         rrect_fill(entry_r.x, entry_r.y, entry_r.w, entry_r.h, 24, 0xF0);
         rrect_line(entry_r.x + 1.5f, entry_r.y + 1.5f, entry_r.w - 3, entry_r.h - 3, 23, 3, BLACK);
-        text(&f_ui, 40, entry_r.x + 34, entry_r.y + 36, "Search the library", 0x70);
+        text(&f_ui, 40, entry_r.x + 34, entry_r.y + 36, tr("Search the library", "Rechercher dans la biblioth\xC3\xA8que"), 0x70);
     }
     char head[260], fit[420];
-    if (!feed.n) snprintf(head, sizeof head, "%s", "Nothing here.");
-    else if (feed.total) snprintf(head, sizeof head, "%s, %d in all", feed.title[0] ? feed.title : "Catalogue", feed.total);
-    else snprintf(head, sizeof head, "%s", feed.title[0] ? feed.title : "Catalogue");
+    if (!feed.n) snprintf(head, sizeof head, "%s", tr("Nothing here.", "Rien ici."));
+    else if (feed.total) snprintf(head, sizeof head, (ui_lang() == LANG_FR ? "%s, %d au total" : "%s, %d in all"), feed.title[0] ? feed.title : tr("Catalogue", "Catalogue"), feed.total);
+    else snprintf(head, sizeof head, "%s", feed.title[0] ? feed.title : tr("Catalogue", "Catalogue"));
     text_fit(&f_ui_bold, 30, head, W - 2 * MARGIN, fit, sizeof fit);
     text(&f_ui_bold, 30, MARGIN, ly - 60, fit, 0x40);
 
@@ -215,7 +217,7 @@ static void draw_main(void) {
         int y = ly + (i - top) * ROW_H;
         char path[400], sub[220];
         book_path(b, path, sizeof path);
-        const char *right = b->shelf ? 0 : on_device(path) ? "on device" : 0;
+        const char *right = b->shelf ? 0 : on_device(path) ? tr("on device", "sur la Kindle") : 0;
         int rw = right ? text_width(&f_ui_bold, 30, right) + 30 : b->shelf ? 60 : 0;
         text_fit(&f_serif_bold, 40, b->title, W - 2 * MARGIN - rw, fit, sizeof fit);
         text(&f_serif_bold, 40, MARGIN, y + 14, fit, BLACK);
@@ -229,17 +231,20 @@ static void draw_main(void) {
         }
         fill(MARGIN, y + ROW_H - 2, W - 2 * MARGIN, 1, 0xB0);
     }
-    if (top > 0) pill(prev_rect(), "Previous", 0);
-    if (has_more()) pill(next_rect(), "Next", 0);
+    if (top > 0) pill(prev_rect(), tr("Previous", "Pr\xC3\xA9" "c\xC3\xA9" "dent"), 0);
+    if (has_more()) pill(next_rect(), tr("Next", "Suivant"), 0);
 }
 
 /* What the page says before linux/library.conf has an address. */
 static void draw_setup(void) {
-    header("Library");
-    static const char *const para[] = {
-        "Books from a library server on your network, such as BookOrbit, Calibre-Web or Kavita, through its OPDS catalogue.",
-        "To set it up, copy linux/library.conf.example on the Kindle's drive to linux/library.conf and put in the catalogue's "
-        "address, and a user and password if the server asks for one.",
+    header(tr("Library", "Biblioth\xC3\xA8que"));
+    const char *para[] = {
+        tr("Books from a library server on your network, such as BookOrbit, Calibre-Web or Kavita, through its OPDS catalogue.",
+           "Des livres depuis un serveur de biblioth\xC3\xA8que sur votre r\xC3\xA9" "seau, comme BookOrbit, Calibre-Web ou Kavita, via son catalogue OPDS."),
+        tr("To set it up, copy linux/library.conf.example on the Kindle's drive to linux/library.conf and put in the catalogue's "
+           "address, and a user and password if the server asks for one.",
+           "Pour le configurer, copiez linux/library.conf.example de la Kindle vers linux/library.conf, puis indiquez "
+           "l'adresse du catalogue, et un utilisateur et un mot de passe si le serveur les demande."),
     };
     int y = 230;
     for (int i = 0; i < 2; i++) y = wrapped(&f_ui, 34, MARGIN, y, W - 2 * MARGIN, 46, 8, para[i], i ? 0x40 : BLACK) + 30;
@@ -263,16 +268,16 @@ static void detail(const opds_entry *b) {
     for (;;) {
         int have = on_device(path);
         rect main_b = {MARGIN, H - 140, 440, 100}, side_b = {W - MARGIN - 400, H - 140, 400, 100};
-        header("Library");
+        header(tr("Library", "Biblioth\xC3\xA8que"));
         int y = wrapped(&f_serif_bold, 54, MARGIN, 180, W - 2 * MARGIN, 62, 4, b->title, BLACK) + 18;
         if (b->author[0]) y = wrapped(&f_ui, 30, MARGIN, y, W - 2 * MARGIN, 40, 3, b->author, 0x30) + 6;
-        text(&f_ui, 28, MARGIN, y, have ? "On this Kindle, in Books." : "On the server. Downloading needs Wi-Fi.", 0x60);
+        text(&f_ui, 28, MARGIN, y, have ? tr("On this Kindle, in Books.", "Sur la Kindle, dans Livres.") : tr("On the server. Downloading needs Wi-Fi.", "Sur le serveur. Le t\xC3\xA9l\xC3\xA9" "chargement demande le Wi-Fi."), 0x60);
         y += 50;
         fill(MARGIN, y, W - 2 * MARGIN, 2, 0xB0);
         y += 26;
-        wrapped(&f_serif, 34, MARGIN, y, W - 2 * MARGIN, 42, (H - 170 - y) / 42, b->summary[0] ? b->summary : "No description.", BLACK);
-        pill(main_b, have ? "Read" : "Download and read", 1);
-        pill(side_b, "Back", 0);
+        wrapped(&f_serif, 34, MARGIN, y, W - 2 * MARGIN, 42, (H - 170 - y) / 42, b->summary[0] ? b->summary : tr("No description.", "Aucune description."), BLACK);
+        pill(main_b, have ? tr("Read", "Lire") : tr("Download and read", "T\xC3\xA9l\xC3\xA9" "charger et lire"), 1);
+        pill(side_b, tr("Back", "Retour"), 0);
         flip();
         for (;;) {
             event e = input_wait(-1);
@@ -292,9 +297,9 @@ static void detail(const opds_entry *b) {
                     opds_resolve(stack[depth], b->href, url, sizeof url);
                     snprintf(part, sizeof part, "%s.part", path);
                     unlink(part);
-                    int rc = curl_get(url, part, "Downloading");
+                    int rc = curl_get(url, part, tr("Downloading", "T\xC3\xA9l\xC3\xA9" "chargement"));
                     if (rc) { unlink(part); say_failure(rc); break; }
-                    if (rename(part, path)) { unlink(part); toast("Could not save the book."); sleep(2); break; }
+                    if (rename(part, path)) { unlink(part); toast(tr("Could not save the book.", "Impossible d'enregistrer le livre.")); sleep(2); break; }
                 }
                 open_in_books(path, b->title);
                 break;
@@ -327,7 +332,7 @@ int main(int argc, char **argv) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
     if (depth >= 0) {
-        toast("Opening the library...");
+        toast(tr("Opening the library...", "Ouverture de la biblioth\xC3\xA8que..."));
         int rc = fetch(stack[0]);
         if (rc) say_failure(rc);
     }
@@ -359,8 +364,8 @@ int main(int argc, char **argv) {
         int per = per_page(), ly = list_y();
         if (feed.search[0] && hit(entry_r, e.x, e.y)) {
             char words[120] = "";
-            if (!text_entry("Library", "Search title or author", words, sizeof words, 0) || !words[0]) continue;
-            toast("Searching...");
+            if (!text_entry(tr("Library", "Biblioth\xC3\xA8que"), tr("Search title or author", "Rechercher un titre ou un auteur"), words, sizeof words, 0) || !words[0]) continue;
+            toast(tr("Searching...", "Recherche..."));
             int rc = go_search(words);
             if (rc) say_failure(rc);
             continue;
@@ -368,7 +373,7 @@ int main(int argc, char **argv) {
         if (top > 0 && hit(prev_rect(), e.x, e.y)) { top -= per; continue; }
         if (has_more() && hit(next_rect(), e.x, e.y)) {
             if (top + per < feed.n) { top += per; continue; }
-            toast("Loading the next page...");
+            toast(tr("Loading the next page...", "Chargement de la page suivante..."));
             int rc = go(feed.next);
             if (rc) say_failure(rc);
             continue;
@@ -377,7 +382,7 @@ int main(int argc, char **argv) {
             int i = top + (e.y - ly) / ROW_H;
             if (i >= feed.n) continue;
             if (!feed.e[i].shelf) { detail(&feed.e[i]); continue; }
-            toast("Opening...");
+            toast(tr("Opening...", "Ouverture..."));
             int rc = go(feed.e[i].href);
             if (rc) say_failure(rc);
         }

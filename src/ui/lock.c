@@ -15,11 +15,12 @@ int main(int argc, char **argv) {
     if (fb_open() || fonts_load()) return 0; /* it can't ask without a screen */
     idle_hook = 0; /* this screen sleeps by exiting 1 instead */
     input_open();
-    const char *msg = s.fails ? "Wrong passcode, try again" : "Enter the passcode";
+    const char *msg = s.fails ? tr("Wrong passcode, try again", "Code incorrect, r\xC3\xA9" "essayez")
+                              : tr("Enter the passcode", "Saisissez le code d'acc\xC3\xA8s");
     for (;;) {
-        if (keypad("Locked", msg, code, 0, s.until) < 0) return 1;
+        if (keypad(tr("Locked", "Verrouill\xC3\xA9"), msg, code, 0, s.until) < 0) return 1;
         if (passcode_matches(code, hash)) { lock_right(); return 0; }
         lock_wrong(&s, mono_ms());
-        msg = "Wrong passcode, try again";
+        msg = tr("Wrong passcode, try again", "Code incorrect, r\xC3\xA9" "essayez");
     }
 }
