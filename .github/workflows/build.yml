@@ -21,16 +21,18 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run the tests under ASan and UBSan
         env:
           CC: clang
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: for t in src/test/*.sh; do echo "== $t"; sh "$t"; done
+        run: tools/check.sh test
 
   package:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -52,8 +54,8 @@ jobs:
         with:
           path: downloads
           key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'build-rootfs.sh') }}
-      - name: Cross-build everything and the install package
-        run: tools/in-alpine.sh "QUICK_ONLY=1 tools/fetch.sh && tools/release.sh ${{ steps.version.outputs.version }}"
+      - name: Cross-build everything and verify the install package
+        run: tools/in-alpine.sh "QUICK_ONLY=1 tools/fetch.sh && INKWELL_VERSION=${{ steps.version.outputs.version }} tools/check.sh package"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: dist/Inkwell-${{ steps.version.outputs.version }}.zip
@@ -64,6 +66,7 @@ jobs:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: [test, package]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
