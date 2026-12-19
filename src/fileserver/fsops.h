@@ -37,6 +37,9 @@ int fs_open_dir(const fs_config *c, const char *vpath, int *out_fd, char *norm, 
 int fs_open_parent(const fs_config *c, const char *vpath, int *out_dirfd, char *out_name, size_t namen,
                    char *norm_parent, size_t normn, fs_err *err);
 
+/* Usable bytes in the filesystem holding dirfd, after a FAT32 safety margin. */
+long long fs_available_bytes(int dirfd);
+
 int fs_stage_create(int dirfd, char *tmp_name, size_t namen, int *out_fd, fs_err *err);
 int fs_stage_discard(int dirfd, const char *tmp_name);
 int fs_commit_upload(int dirfd, const char *tmp_name, const char *filename, int overwrite,

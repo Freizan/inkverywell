@@ -20,5 +20,7 @@ int json_get_string(const char *body, const char *key, char *out, size_t outn);
 int json_get_bool(const char *body, const char *key, int *out);
 int json_get_ll(const char *body, const char *key, long long *out);
 int split_ci(const char *haystack, const char *needle);
+int mime_is(const char *value, const char *type);
+int http_token_has(const char *value, const char *token);
 
 #endif

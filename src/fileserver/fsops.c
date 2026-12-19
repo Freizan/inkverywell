@@ -396,6 +396,24 @@ int fs_delete(const fs_config *c, const char *vpath, int recursive, int confirm,
     return -1;
 }
 
+long long fs_available_bytes(int dirfd) {
+    struct statvfs sv;
+    if (fstatvfs(dirfd, &sv)) return -1;
+    long long free_b = (long long)sv.f_bavail * (long long)sv.f_frsize;
+    if (free_b < 0) free_b = 0;
+    /* FAT32 needs a little slack for directory entries and cluster rounding. */
+    const long long margin = 512LL * 1024LL;
+    long long usable = free_b > margin ? free_b - margin : 0;
+#ifdef FILESERVER_TEST_HOOKS
+    const char *cap = getenv("FILESERVER_TEST_USABLE_BYTES");
+    if (cap && *cap) {
+        long long v = atoll(cap);
+        if (v >= 0 && v < usable) usable = v;
+    }
+#endif
+    return usable;
+}
+
 int fs_stage_create(int dirfd, char *tmp_name, size_t namen, int *out_fd, fs_err *err) {
     unsigned char rnd[8];
     if (rand_bytes(rnd, sizeof rnd)) { fs_fail(err, 500, "Could not create temporary file"); return -1; }
