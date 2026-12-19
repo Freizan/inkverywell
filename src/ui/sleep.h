@@ -166,6 +166,7 @@ static void lock_now(long slept) {
         sleep_once();
         slept = -1;
     }
+    input_drain(); /* the keypad's taps are queued for this app too */
 }
 
 /* Seconds on a clock that keeps counting while the Kindle is suspended. */
