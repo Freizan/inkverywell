@@ -10,5 +10,5 @@ ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -fno
     -DZONEINFO_DIR="\"$WORK/zoneinfo\"" -DZONE_TAB="\"$WORK/zone1970.tab\"" \
     -DTZ_USER_FILE="\"$WORK/timezone\"" -DTZ_SYS_FILE="\"$WORK/sys-timezone\"" \
     -DLOCALTIME_FILE="\"$WORK/localtime\"" \
-    "$ROOT/src/test/i18n_tz.c" -lm -o "$WORK/i18n_tz"
+    "$ROOT/src/test/i18n_tz.c" -lm -lcrypt -o "$WORK/i18n_tz"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/i18n_tz" "$WORK"
