@@ -3,7 +3,7 @@
 # commands, and checks the PW4 unloads bcmdhd only after wpa_supplicant has
 # gone, loads it again on the way up, and the PW3 never touches its driver.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 W=$(mktemp -d)
 cleanup() {
     for f in "$W"/run/*.pid; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null || :; done
@@ -52,7 +52,7 @@ PATH="$W/bin:$PATH"; export PATH
 fail() { echo "wlan: $1" >&2; cat "$W/calls" "$W/log" >&2 2>/dev/null; exit 1; }
 up() {
     sh "$W/wlan" up
-    for i in 1 2 3 4 5 6 7 8 9 10; do grep -q 'wlan up$' "$W/log" 2>/dev/null && break; sleep 0.5; done
+    for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q 'wlan up$' "$W/log" 2>/dev/null && break; sleep 0.5; done
     grep -q 'wlan up$' "$W/log" || fail "up never finished"
     rm -f "$W/log"
 }

@@ -17,6 +17,7 @@ Run everything through `tools/check.sh` from the repository root:
 | `tools/check.sh test` | every `src/test/*.sh` under ASan and UBSan |
 | `tools/check.sh package common` | cross-build and verify the zip for the common edition |
 | `tools/check.sh package pw4` | cross-build and verify the zip for the PW4 edition |
+| `tools/check.sh fuzz` | Clang libFuzzer run over the fileserver parsers |
 
 When the host lacks `gcc`/`clang`/`shellcheck`/`node`/cross tools, the script
 re-executes itself inside `tools/in-alpine.sh` (Docker or Podman, with

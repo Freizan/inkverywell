@@ -87,7 +87,7 @@ mounted $R/mnt/us || mount -o bind /mnt/base-us $R/mnt/us
 # platform_variables, which Amazon's own boot scripts read too. Only the PW4
 # reads it, so the PW3 keeps loading exactly the drivers it always has. The
 # PW3's kernel has no device tree, and the PW4's names the i.MX6SLL.
-wifim_START_CMD_wifi= BOARD_ID_PRODUCT= BOARD_STALL=
+wifim_START_CMD_wifi='' BOARD_ID_PRODUCT='' BOARD_STALL=''
 [ $PW4 = 1 ] && eval "$(grep -E '^(wifim_START_CMD_wifi|BOARD_ID_PRODUCT|BOARD_STALL)=' /etc/sysconfig/platform_variables 2>/dev/null)"
 USB_DRIVE=$(lsmod | awk '$1 == "g_file_storage" || $1 == "g_mass_storage" {print $1; exit}')
 echo "board: $([ $PW4 = 1 ] && echo pw4 || echo pw3), usb drive ${USB_DRIVE:-none}"
@@ -148,7 +148,7 @@ iptables -I INPUT -p tcp --dport 2022 -j ACCEPT
 
 # The touch panel's driver is loaded by an upstart job that runs alongside
 # this one. It is up long before this on the PW3, but give it a few seconds.
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     grep -q '^B: ABS=' /proc/bus/input/devices && break
     sleep 1
 done

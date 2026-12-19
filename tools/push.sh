@@ -2,7 +2,7 @@
 # Pushes files to the running system over SSH without rebuilding the image.
 # Each file goes to a temporary name and is moved into place, so the mode and
 # any running copy survive. Usage: tools/push.sh local:remote[:mode] ...
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 for spec in "$@"; do
     src=${spec%%:*}; rest=${spec#*:}; dst=${rest%%:*}; mode=${rest#*:}
     [ "$mode" = "$rest" ] && mode=644
