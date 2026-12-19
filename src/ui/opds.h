@@ -187,6 +187,27 @@ static int opds_parse(char *xml, opds_feed *f) {
     return 0;
 }
 
+/* Only HTTP(S) links with a literal authority are accepted. Credentials
+ * belong to the configured origin, including its scheme and port. */
+static size_t opds_origin_len(const char *url) {
+    const char *host;
+    if (!strncmp(url, "http://", 7)) host = url + 7;
+    else if (!strncmp(url, "https://", 8)) host = url + 8;
+    else return 0;
+    const char *end = host + strcspn(host, "/?#");
+    if (end == host) return 0;
+    for (const char *p = host; p < end; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (!(isalnum(c) || strchr(".-:[]", c))) return 0;
+    }
+    return (size_t)(end - url);
+}
+
+static int opds_same_origin(const char *base, const char *url) {
+    size_t n = opds_origin_len(base);
+    return n && n == opds_origin_len(url) && !strncmp(base, url, n);
+}
+
 /* href made absolute against base, the address of the feed it came from. */
 static void opds_resolve(const char *base, const char *href, char *out, int n) {
     if (strstr(href, "://")) { snprintf(out, n, "%s", href); return; }

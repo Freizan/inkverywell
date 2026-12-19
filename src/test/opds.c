@@ -133,6 +133,11 @@ static void limits(void) {
 static void resolve(void) {
     char out[200];
     const char *base = "http://10.0.0.2:8083/opds/books/letter?page=2";
+    check(opds_same_origin(base, "http://10.0.0.2:8083/other"), "same origin can use configured login");
+    check(!opds_same_origin(base, "http://10.0.0.2:8084/other"), "different port gets no login");
+    check(!opds_same_origin(base, "https://10.0.0.2:8083/other"), "different scheme gets no login");
+    check(!opds_same_origin(base, "http://10.0.0.2:8083@other/"), "userinfo cannot disguise a host");
+    check(!opds_origin_len("file:///etc/passwd"), "non-HTTP links are refused");
     opds_resolve(base, "https://other/x.epub", out, sizeof out);
     same(out, "https://other/x.epub", "an absolute link");
     opds_resolve(base, "//cdn.example/x.epub", out, sizeof out);

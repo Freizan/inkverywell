@@ -25,7 +25,7 @@
 #define XML "/tmp/inkwell-library.xml"
 #define DEPTH 24
 
-static char user[128], pass[128];
+static char user[128], pass[128], server[OPDS_URL];
 static char stack[DEPTH][OPDS_URL]; /* the feeds opened, the current one last */
 static int depth = -1;
 static opds_feed feed;
@@ -46,7 +46,7 @@ static void load_conf(void) {
         if (line[0] == '#' || !eq) continue;
         *eq = 0;
         char *k = trim(line), *v = trim(eq + 1);
-        if (!strcmp(k, "url") && *v) { snprintf(stack[0], OPDS_URL, "%s", v); depth = 0; }
+        if (!strcmp(k, "url") && *v) { snprintf(server, sizeof server, "%s", v); snprintf(stack[0], OPDS_URL, "%s", server); depth = 0; }
         else if (!strcmp(k, "user")) snprintf(user, sizeof user, "%s", v);
         else if (!strcmp(k, "pass")) snprintf(pass, sizeof pass, "%s", v);
     }
@@ -63,6 +63,7 @@ static void put_quoted(FILE *f, const char *s) {
  * what says how much has arrived. Returns curl's exit code: 22 is an HTTP
  * error such as a wrong password. */
 static int curl_get(const char *url, const char *out, const char *what) {
+    if (!opds_origin_len(url)) return -1;
     int fd[2];
     if (pipe(fd)) return -1;
     pid_t pid = fork();
@@ -72,19 +73,24 @@ static int curl_get(const char *url, const char *out, const char *what) {
         dup2(null, 1);
         dup2(null, 2);
         close(fd[1]);
-        execlp("curl", "curl", "-sfL", "--max-time", "300", "-K", "-", "-o", out, url, (char *)0);
+        execlp("curl", "curl", "-sfL", "--globoff", "--proto", "=http,https", "--proto-redir",
+               !strncmp(url, "https://", 8) ? "=https" : "=http,https",
+               "--max-time", "300", "-K", "-", "-o", out, "--", url, (char *)0);
         _exit(127);
     }
     close(fd[0]);
     FILE *k = fdopen(fd[1], "w");
     if (k) {
-        if (pid > 0 && user[0]) { fputs("user = \"", k); put_quoted(k, user); fputc(':', k); put_quoted(k, pass); fputs("\"\n", k); }
+        if (pid > 0 && user[0] && opds_same_origin(server, url)) { fputs("user = \"", k); put_quoted(k, user); fputc(':', k); put_quoted(k, pass); fputs("\"\n", k); }
         fclose(k);
     } else close(fd[1]);
     if (pid < 0) return -1;
     int st = 0;
     long shown = -1;
-    while (waitpid(pid, &st, WNOHANG) != pid) {
+    for (;;) {
+        pid_t done = waitpid(pid, &st, WNOHANG);
+        if (done == pid) break;
+        if (done < 0 && errno != EINTR) return -1;
         struct stat sb;
         long kb = stat(out, &sb) == 0 ? (long)(sb.st_size / 1024) : 0;
         if (what && kb / 200 != shown) {
@@ -288,7 +294,7 @@ static void detail(const opds_entry *b) {
                     unlink(part);
                     int rc = curl_get(url, part, "Downloading");
                     if (rc) { unlink(part); say_failure(rc); break; }
-                    rename(part, path);
+                    if (rename(part, path)) { unlink(part); toast("Could not save the book."); sleep(2); break; }
                 }
                 open_in_books(path, b->title);
                 break;
