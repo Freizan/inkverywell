@@ -144,7 +144,7 @@ static void draw_controls(void) {
     fill(0, AWAKE_Y - 10, W, LOGIN_Y - AWAKE_Y - 10, WHITE);
     awake_btn = (rect){W - MARGIN - 190, AWAKE_Y + 4, 190, 90};
     text(&f_ui_bold, 36, MARGIN, AWAKE_Y + 6, "Keep on while asleep", BLACK);
-    text(&f_ui, 26, MARGIN, AWAKE_Y + 58, "It only looks asleep, and uses more battery", 0x60);
+    text(&f_ui, 26, MARGIN, AWAKE_Y + 58, "For 2 hours after it sleeps, then it suspends", 0x60);
     pill(awake_btn, awake ? "On" : "Off", awake);
 
     fill(0, LOGIN_Y - 10, W, H - LOGIN_Y + 10, WHITE);

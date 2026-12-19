@@ -10,6 +10,7 @@ keys/
 kindle/linux/*
 !kindle/linux/wifi.conf.example
 !kindle/linux/dashboard.conf.example
+!kindle/linux/library.conf.example
 !kindle/linux/display.conf.example
 kindle/kapps/
 kindle/documents/Minecraft.sh

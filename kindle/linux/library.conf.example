@@ -1,0 +1,15 @@
+# Settings for the Library app. Copy this to library.conf in the linux
+# folder on the Kindle's drive. Lines starting with # are comments.
+
+# The address of your library server's OPDS catalogue, as its settings show
+# it. For example:
+#   BookOrbit    http://192.168.1.10:8765/api/v1/opds
+#   Calibre-Web  http://192.168.1.10:8083/opds
+#   Kavita       http://192.168.1.10:5000/api/opds/<your API key>
+#url = http://192.168.1.10:8765/api/v1/opds
+
+# The login, for servers that ask for one. BookOrbit wants an OPDS user
+# (Settings, OPDS), not your web login. It travels unencrypted over http://,
+# so keep it to a network you trust.
+#user = kindle
+#pass = change-me
