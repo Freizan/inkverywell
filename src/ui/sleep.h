@@ -16,6 +16,8 @@
  * below at scratch files. */
 #ifndef SSH_WIFI_FLAG
 #define SSH_WIFI_FLAG "/mnt/us/linux/ssh-wifi"
+#endif
+#ifndef SSH_AWAKE_FLAG
 #define SSH_AWAKE_FLAG "/mnt/us/linux/ssh-wifi.awake"
 #endif
 #ifndef AWAKE_SECS
@@ -114,21 +116,14 @@ static int stay_awake(void) {
 }
 
 /* Blocks until the power button is pressed (1), leaving touches unread, or
- * until secs have passed (0). secs < 0 waits for the button only. */
-static int wait_for_power(long secs) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    long long end = (t.tv_sec + (long long)secs) * 1000 + t.tv_nsec / 1000000;
+ * until timeout_ms has passed (0). A timeout below 0 waits for the button. */
+static int wait_for_power(long timeout_ms) {
+    long deadline = mono_ms() + timeout_ms;
     for (;;) {
-        int ms = -1;
-        if (secs >= 0) {
-            clock_gettime(CLOCK_MONOTONIC, &t);
-            long long left = end - ((long long)t.tv_sec * 1000 + t.tv_nsec / 1000000);
-            if (left <= 0) return 0;
-            ms = (int)left;
-        }
+        long left = timeout_ms < 0 ? -1 : deadline - mono_ms();
+        if (timeout_ms >= 0 && left <= 0) return 0;
         struct pollfd p[2] = {{keyfd, POLLIN, 0}, {keyfd2, POLLIN, 0}};
-        if (poll(p, 2, ms) > 0 && power_pressed()) return 1;
+        if (poll(p, 2, (int)left) > 0 && power_pressed()) return 1;
     }
 }
 
@@ -163,7 +158,7 @@ static void sleep_now(void) {
     if ((f = fopen(SLEEP_LIGHT, "w"))) { fputs("0\n", f); fclose(f); }
     sync();
     int keys = keyfd >= 0 || keyfd2 >= 0;
-    if (!awake || !wait_for_power(AWAKE_SECS)) {
+    if (!awake || !wait_for_power(AWAKE_SECS * 1000L)) {
         /* Returns once the power button wakes us. The kernel can refuse
          * (a driver busy, or the USB cable in), and the write then fails
          * at once: stay on the sleep screen until the button instead of
@@ -171,10 +166,14 @@ static void sleep_now(void) {
          * driver has stopped, since leaving it loaded can break recovery. */
         int pw4 = board_pw4();
         int ok = !pw4 || wlan("down");
-        if (ok) { battery_note("Suspend"); ok = (f = fopen(POWER_STATE, "w")) != 0; }
-        if (ok) { ok = fputs("mem\n", f) >= 0; ok = (fclose(f) == 0) && ok; }
-        if (ok) battery_note("Resume");
-        else if (keys) wait_for_power(-1);
+        if (ok) {
+            /* Always a pair: a refused suspend logs both in the same second. */
+            battery_note("Suspend");
+            ok = (f = fopen(POWER_STATE, "w")) != 0;
+            if (ok) { ok = fputs("mem\n", f) >= 0; ok = (fclose(f) == 0) && ok; }
+            battery_note("Resume");
+        }
+        if (!ok && keys) wait_for_power(-1);
         if (pw4) wlan("up");
     }
     if (light >= 0 && (f = fopen(SLEEP_LIGHT, "w"))) { fprintf(f, "%d\n", light); fclose(f); }

@@ -110,8 +110,19 @@ int main(int argc, char **argv) {
     check(!strcmp(state, "mem\n"), "then it suspends anyway");
     check(suspend_logged(log), "and logs that suspend");
 
-    unlink(capacity);
+    /* The kernel refuses (a directory can't be opened for writing): the
+     * Kindle waits for the button, and the log still has its pair. */
     unlink(awake_flag);
+    unlink(power_state);
+    if (mkdir(power_state, 0700)) return 2;
+    put(battery_log, "");
+    press_power();
+    sleep_now();
+    get(battery_log, log, sizeof log);
+    check(suspend_logged(log), "a refused suspend still logs Suspend and Resume");
+    rmdir(power_state);
+
+    unlink(capacity);
     sleep_once(log, sizeof log);
     check(!log[0], "no battery reading, no log line");
 
