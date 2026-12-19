@@ -1,0 +1,30 @@
+# Settings for Files over Wi-Fi. Copy this to fileserver.conf in the linux
+# folder on the Kindle's drive and restart the server from the Files app.
+# Anything left out uses the default below. Lines starting with # are comments.
+
+# TCP port the web page listens on.
+port = 8080
+
+# Address to listen on. 0.0.0.0 answers on Wi-Fi and USB networking.
+bind = 0.0.0.0
+
+# Stop the server after this many seconds without a valid request.
+idle_seconds = 600
+# idle_minutes = 10
+
+# Largest file accepted in one upload, in MB (1 to 4096).
+max_upload_mb = 2048
+
+# Most files accepted in one upload request (1 to 64).
+max_files = 32
+
+# Require the 6-digit PIN. The Files app can also change this. The PIN itself
+# is kept in fileserver.pin next to this file.
+pin_required = 1
+
+# Folders shared with the web page. Paths must be inside /mnt/us and outside
+# /mnt/us/linux. documents and notes are shared by default; add or override
+# roots with root.<name> = <absolute path>. Names may use a-z, 0-9, _ and -.
+#root.documents = /mnt/us/documents
+#root.notes = /mnt/us/notes
+#root.books = /mnt/us/books

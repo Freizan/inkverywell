@@ -155,5 +155,6 @@ for f in /run/dropbear.pid /run/wpa_supplicant.pid /run/udhcpc.wlan0.pid; do
 done
 killall udhcpd 2>/dev/null
 ssh-wifi stop
+fileserver stop >/dev/null 2>&1
 sync
 exit $rc
