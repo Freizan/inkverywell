@@ -1,16 +1,19 @@
-/* auth.c: constant-time PIN comparison and a simple session token. */
+/* auth.c: constant-time PIN comparison and a random session token. */
 #include "auth.h"
 #include "util.h"
-#include <stdio.h>
 #include <string.h>
 
-static unsigned long long fnv1a(const char *s) {
-    unsigned long long h = 1469598103934665603ULL;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        h ^= *p;
-        h *= 1099511628211ULL;
+int auth_generate_token(char *out, size_t outn) {
+    static const char hex[] = "0123456789abcdef";
+    unsigned char raw[32];
+    if (!out || outn < AUTH_TOKEN_HEX + 1) return -1;
+    if (rand_bytes(raw, sizeof raw)) return -1;
+    for (size_t i = 0; i < sizeof raw; i++) {
+        out[i * 2] = hex[raw[i] >> 4];
+        out[i * 2 + 1] = hex[raw[i] & 15];
     }
-    return h;
+    out[AUTH_TOKEN_HEX] = 0;
+    return 0;
 }
 
 int auth_pin_equals(const char *a, const char *b) {
@@ -26,37 +29,26 @@ int auth_pin_equals(const char *a, const char *b) {
     return diff == 0;
 }
 
-void auth_make_token(const fs_config *c, const char *nonce, char *out, size_t outn) {
-    char seed[128];
-    snprintf(seed, sizeof seed, "%s:%s:%s", nonce ? nonce : "", c->pin, c->conf_path);
-    unsigned long long h = fnv1a(seed);
-    snprintf(out, outn, "%016llx", h);
-}
-
-int auth_cookie_ok(const fs_config *c, const char *cookie, const char *nonce) {
-    if (!cookie || !c->pin_required) return 1;
-    char want[32];
-    auth_make_token(c, nonce, want, sizeof want);
+int auth_cookie_ok(const fs_config *c, const char *token, const char *cookie) {
+    if (!c->pin_required) return 1;
+    if (!token || !*token || !cookie) return 0;
     const char *p = cookie;
     while (*p) {
         while (*p == ' ' || *p == ';' || *p == '\t') p++;
         if (!strncmp(p, "inkwell_session=", 16)) {
-            char got[64];
+            char got[AUTH_TOKEN_HEX + 1];
             const char *v = p + 16;
             size_t n = 0;
-            while (v[n] && v[n] != ';' && v[n] != ' ' && v[n] != '\t' && n + 1 < sizeof got) { got[n] = v[n]; n++; }
+            while (v[n] && v[n] != ';' && v[n] != ' ' && v[n] != '\t' && n < AUTH_TOKEN_HEX) {
+                got[n] = v[n];
+                n++;
+            }
             got[n] = 0;
-            return auth_pin_equals(got, want);
+            return auth_pin_equals(got, token);
         }
         const char *semi = strchr(p, ';');
         if (!semi) break;
         p = semi + 1;
     }
     return 0;
-}
-
-int auth_request_ok(const fs_config *c, const char *cookie, const char *pin_header, const char *nonce) {
-    if (!c->pin_required) return 1;
-    if (pin_header && auth_pin_equals(pin_header, c->pin)) return 1;
-    return auth_cookie_ok(c, cookie, nonce);
 }

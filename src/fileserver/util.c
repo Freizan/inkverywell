@@ -315,3 +315,30 @@ int split_ci(const char *haystack, const char *needle) {
         if (!strncasecmp(p, needle, nl)) return 1;
     return 0;
 }
+
+/* True when value starts with type as a whole MIME type, followed by optional
+ * whitespace, the end of the string, or a parameter delimiter. */
+int mime_is(const char *value, const char *type) {
+    if (!value || !type) return 0;
+    while (*value == ' ' || *value == '\t') value++;
+    size_t n = strlen(type);
+    if (!n || strncasecmp(value, type, n)) return 0;
+    const char *p = value + n;
+    while (*p == ' ' || *p == '\t') p++;
+    return *p == 0 || *p == ';';
+}
+
+/* True when token appears as one whole comma-separated HTTP header token. */
+int http_token_has(const char *value, const char *token) {
+    if (!value || !token || !*token) return 0;
+    size_t tl = strlen(token);
+    const char *p = value;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',') p++;
+        const char *start = p;
+        while (*p && *p != ',' && *p != ' ' && *p != '\t') p++;
+        if ((size_t)(p - start) == tl && !strncasecmp(start, token, tl)) return 1;
+        while (*p && *p != ',') p++;
+    }
+    return 0;
+}

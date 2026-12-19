@@ -23,6 +23,7 @@ static const char *reason(int status) {
     case 413: return "Payload Too Large";
     case 414: return "URI Too Long";
     case 415: return "Unsupported Media Type";
+    case 429: return "Too Many Requests";
     case 431: return "Request Header Fields Too Large";
     case 500: return "Internal Server Error";
     case 501: return "Not Implemented";
@@ -198,7 +199,7 @@ int http_read_request(http_conn *c, int *status, char *err, size_t errn) {
             } else if (!strcasecmp(name, "transfer-encoding")) {
                 chunked = 1;
             } else if (!strcasecmp(name, "expect")) {
-                if (split_ci(val, "100-continue")) c->expect_continue = 1;
+                if (http_token_has(val, "100-continue")) c->expect_continue = 1;
             }
         }
         *next = save;
