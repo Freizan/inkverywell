@@ -61,7 +61,8 @@ jobs:
       - name: Check embedded web assets stay offline
         run: |
           set -euo pipefail
-          if git grep -nE 'https?://' -- src/fileserver/web; then
+          web=$(git ls-files -- 'src/fileserver/web')
+          if [ -n "$web" ] && git grep -nE 'https?://' -- src/fileserver/web; then
             echo "::error::Embedded web assets must not reference external URLs"
             exit 1
           fi
@@ -92,6 +93,11 @@ jobs:
       - name: Compile fileserver and QR code with -Werror
         run: |
           set -euo pipefail
+          fileserver_src=$(git ls-files -- 'src/fileserver/*.c')
+          if [ -z "$fileserver_src" ]; then
+            echo "src/fileserver is not present in this checkout; nothing to compile"
+            exit 0
+          fi
           python3 src/fileserver/embed.py /tmp/fileserver-web.c src/fileserver/web
           WARN="-Wall -Wextra -Werror -Wshadow -Wformat=2 -Wundef -Wstrict-prototypes"
           for cc in gcc clang; do
