@@ -83,12 +83,12 @@ jobs:
           case "$(cat release-target)" in
             common)
               TITLE="Inkwell $V — Common (PW3/PW4)"
-              printf '%s\n\n' 'Common edition for Paperwhite 3 and 4. Adds reading typography, dictionaries, highlights and notes. New display policies are reserved for the PW4 edition. The final image has not been boot-tested on hardware.' > /tmp/inkwell-notes.md
+              printf '%s\n\n' 'Common edition for Paperwhite 3 and 4. Includes reading typography, dictionaries, highlights, notes, OPDS Library, an optional passcode, a larger home grid, and a two-hour limit on keeping SSH awake. New display policies are reserved for the PW4 edition. The final image has not been boot-tested on hardware.' > /tmp/inkwell-notes.md
               LATEST=--latest
               ;;
             pw4)
               TITLE="Inkwell $V — Paperwhite 4"
-              printf '%s\n\n' 'Paperwhite 4 edition only. Includes the common reading features, landscape reading, improved refresh scheduling and typing, and configurable full flashes. Contributors exercised these features on PW4 firmware 5.18.1; the final image has not been boot-tested. Includes the PW4 Wi-Fi suspend/resume fix from #24 (reported fixed on firmware 5.18.1). The final integration and image still need physical testing.' > /tmp/inkwell-notes.md
+              printf '%s\n\n' 'Paperwhite 4 edition only. Includes the common reading features, OPDS Library, optional passcode, larger home grid and two-hour SSH awake limit, plus landscape reading, improved refresh scheduling and typing, and configurable full flashes. Contributors exercised these features on PW4 firmware 5.18.1; the final image has not been boot-tested. Includes the PW4 Wi-Fi suspend/resume fix from #24 (reported fixed on firmware 5.18.1). The final integration and image still need physical testing.' > /tmp/inkwell-notes.md
               LATEST=--latest=false
               ;;
             *) exit 1 ;;

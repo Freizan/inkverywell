@@ -15,8 +15,10 @@
 #include <sys/wait.h>
 
 
+/* Four columns of five rows: more makes the labels touch. */
+#define MAX_APPS 20
 typedef struct { char label[32], icon[16], cmd[200]; rect r; } app;
-static app apps[16];
+static app apps[MAX_APPS];
 static int napps;
 static char device_name[64] = "Inkwell";
 
@@ -46,15 +48,20 @@ static int ip_of(const char *ifname, char *out) {
     return ok;
 }
 
+static int is_app_line(const char *line) {
+    const char *a = strchr(line, '|');
+    return line[0] != '#' && a && strchr(a + 1, '|');
+}
+
 static void load_config(void) {
     char line[300];
     read_str("/etc/own/name", device_name, sizeof device_name);
     if (!device_name[0]) strcpy(device_name, "Inkwell");
     FILE *f = fopen("/etc/own/apps", "r");
-    while (f && fgets(line, sizeof line, f) && napps < 16) {
+    while (f && fgets(line, sizeof line, f) && napps < MAX_APPS) {
         line[strcspn(line, "\n")] = 0;
-        char *a = strchr(line, '|'), *b = a ? strchr(a + 1, '|') : 0;
-        if (line[0] == '#' || !b) continue;
+        if (!is_app_line(line)) continue;
+        char *a = strchr(line, '|'), *b = strchr(a + 1, '|');
         *a = *b = 0;
         app *p = &apps[napps++];
         snprintf(p->label, sizeof p->label, "%s", line);
@@ -64,14 +71,21 @@ static void load_config(void) {
     if (f) fclose(f);
 }
 
-/* Writes the apps back in their current order, keeping the comment lines. */
+/* Writes the apps back in their current order, keeping the comment lines,
+ * and the apps past MAX_APPS, which are not shown, after them. */
 static void save_config(void) {
     char line[300];
+    int seen = 0;
     FILE *in = fopen("/etc/own/apps", "r"), *out = fopen("/etc/own/apps.new", "w");
     if (!out) { if (in) fclose(in); return; }
     while (in && fgets(line, sizeof line, in)) if (line[0] == '#') fputs(line, out);
-    if (in) fclose(in);
     for (int i = 0; i < napps; i++) fprintf(out, "%s|%s|%s\n", apps[i].label, apps[i].icon, apps[i].cmd);
+    if (in) rewind(in);
+    while (in && fgets(line, sizeof line, in)) {
+        line[strcspn(line, "\n")] = 0;
+        if (is_app_line(line) && ++seen > MAX_APPS) fprintf(out, "%s\n", line);
+    }
+    if (in) fclose(in);
     fclose(out);
     rename("/etc/own/apps.new", "/etc/own/apps");
 }
@@ -271,6 +285,7 @@ int main(int argc, char **argv) {
     input_open();
     load_config();
     layout();
+    lock_now(-1); /* the passcode, if one is set, before anything shows */
     draw_home(1);
     want_moves = 1; /* to follow an app being dragged */
     int drag = -1, over = -1, slider_dragging = 0, slider_previewed = 0;
