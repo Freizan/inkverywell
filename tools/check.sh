@@ -5,17 +5,18 @@
 #   tools/check.sh strict            -Wall -Wextra -Werror syntax checks
 #   tools/check.sh test              every src/test/*.sh under ASan and UBSan
 #   tools/check.sh package [common|pw4]  cross-build and verify the release zip
+#   tools/check.sh fuzz              Clang libFuzzer fileserver parsers
 #   tools/check.sh fast              lint + strict + test
 # Compiler/linter checks re-run themselves inside tools/in-alpine.sh (Docker or
 # Podman) when the host does not have the needed tools.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
 MODE=${1:-}
 TARGET=${2:-}
 case "$MODE" in
-    lint | strict | test | fast) ;;
+    lint | strict | test | fuzz | fast) ;;
     package)
         case "$TARGET" in
             "") TARGET=$(cat release-target 2>/dev/null || echo common) ;;
@@ -23,7 +24,7 @@ case "$MODE" in
             *) echo "usage: tools/check.sh package [common|pw4]" >&2; exit 2 ;;
         esac
         ;;
-    *) echo "usage: tools/check.sh lint|strict|test|fast|package [common|pw4]" >&2; exit 2 ;;
+    *) echo "usage: tools/check.sh lint|strict|test|fuzz|fast|package [common|pw4]" >&2; exit 2 ;;
 esac
 
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -41,6 +42,8 @@ case "$MODE" in
         if [ -d src/fileserver ] && ! has python3; then need_container=true; fi ;;
     test)
         if ! has_compiler; then need_container=true; fi ;;
+    fuzz)
+        if ! has clang || ! has python3; then need_container=true; fi ;;
     package)
         for c in clang ld.lld cmake samu python3 mke2fs debugfs e2fsck zip shasum curl; do
             if ! has "$c"; then need_container=true; break; fi
@@ -54,7 +57,7 @@ esac
 if [ "$need_container" = true ] && [ -z "${INKWELL_IN_CONTAINER:-}" ] && [ -x tools/in-alpine.sh ]; then
     if has docker || has podman; then
         container_cc=${CC:-clang}
-        exec tools/in-alpine.sh "export INKWELL_IN_CONTAINER=1 CC='$container_cc'; tools/check.sh $MODE $TARGET"
+        exec tools/in-alpine.sh "export INKWELL_IN_CONTAINER=1 CC='$container_cc' FUZZ_SECONDS='${FUZZ_SECONDS:-5}'; tools/check.sh $MODE $TARGET"
     fi
 fi
 
@@ -98,7 +101,7 @@ run_lint() {
         esac
         first=$(sed -n '1{s/\r$//;p;}' "$f")
         case "$first" in
-            '#!/bin/sh'* | '#!/bin/bash'*) shellcheck -S error "$f" ;;
+            '#!/bin/sh'* | '#!/bin/bash'*) shellcheck -S warning "$f" ;;
         esac
     done < "$WORK/tracked"
 
@@ -106,7 +109,10 @@ run_lint() {
     has python3 || fail "python3 is required"
     git ls-files -- '*.py' > "$WORK/python"
     if [ -s "$WORK/python" ]; then
-        PYTHONPYCACHEPREFIX="$WORK/pycache" python3 -m py_compile $(cat "$WORK/python")
+        export PYTHONPYCACHEPREFIX="$WORK/pycache"
+        while IFS= read -r f; do
+            python3 -m py_compile "$f"
+        done < "$WORK/python"
     fi
 
     echo "== lint: JavaScript syntax"
@@ -145,6 +151,14 @@ run_strict() {
         echo "== strict: $cc fileserver_qr"
         # shellcheck disable=SC2086
         "$cc" -std=gnu11 -O1 $WARN -Isrc/fileserver -fsyntax-only src/test/fileserver_qr.c src/fileserver/qr.c
+        for tf in src/test/*.c; do
+            [ -f "$tf" ] || continue
+            echo "== strict: $cc $tf"
+            # shellcheck disable=SC2086
+            "$cc" -std=gnu11 -O1 $WARN -Wno-unused-function \
+                -Ithird_party/stb -Ithird_party/puff -Isrc -Isrc/ui -Isrc/fileserver -Isrc/chat \
+                -DFONT_DIR='"\"/tmp/\""' -fsyntax-only "$tf"
+        done
     done
     echo "strict: ok"
 }
@@ -228,10 +242,33 @@ PY
     echo "package: ok ($TARGET)"
 }
 
+run_fuzz() {
+    has clang || fail "clang with libFuzzer is required (use Docker or Podman)"
+    [ -f src/test/fuzz_fileserver.c ] || fail "missing src/test/fuzz_fileserver.c"
+    mkdir -p "$WORK/fuzz-run"
+    clang -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-function -fno-omit-frame-pointer \
+        -fsanitize=fuzzer,address,undefined -DFUZZ_LIBFUZZER -Isrc/fileserver \
+        -DFS_RUNTIME_DIR="\"$WORK/fuzz-run\"" \
+        src/test/fuzz_fileserver.c \
+        src/fileserver/util.c src/fileserver/http.c src/fileserver/fsops.c \
+        src/fileserver/libscan.c src/fileserver/multipart.c \
+        -o "$WORK/fuzz_fileserver"
+    echo "== fuzz: fileserver parsers (${FUZZ_SECONDS:-5}s)"
+    if ! ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 "$WORK/fuzz_fileserver" \
+        -max_total_time="${FUZZ_SECONDS:-5}" -timeout=2 -rss_limit_mb=512 \
+        -artifact_prefix="$WORK/" > "$WORK/fuzz.log" 2>&1; then
+        tail -n 80 "$WORK/fuzz.log" >&2
+        fail "libFuzzer reported a failure"
+    fi
+    tail -n 3 "$WORK/fuzz.log"
+    echo "fuzz: ok"
+}
+
 case "$MODE" in
     lint) run_lint ;;
     strict) run_strict ;;
     test) run_test ;;
+    fuzz) run_fuzz ;;
     package) run_package ;;
     fast)
         run_lint
