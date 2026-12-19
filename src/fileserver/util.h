@@ -10,7 +10,7 @@ int sb_init(sbuf *b);
 void sb_free(sbuf *b);
 int sb_add(sbuf *b, const char *s);
 int sb_addn(sbuf *b, const char *s, size_t n);
-int sb_addf(sbuf *b, const char *fmt, ...);
+int sb_addf(sbuf *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 int sb_add_json_string(sbuf *b, const char *s);
 
 int rand_bytes(void *buf, size_t n);
