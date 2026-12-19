@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -f "$WORK/frontlight"; rmdir "$WORK"' EXIT HUP INT TERM
 ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wno-unused-function -fno-omit-frame-pointer \

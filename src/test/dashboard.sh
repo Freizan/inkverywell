@@ -20,6 +20,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
 
+sys.dont_write_bytecode = True
 ROOT = pathlib.Path(sys.argv[1])
 UTC = dt.timezone.utc
 
