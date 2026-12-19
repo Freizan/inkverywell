@@ -27,6 +27,7 @@ These clips are from a real Kindle Paperwhite 3. Some are sped up, and each capt
 - **Comics.** Books also opens CBZ and CBT comics. They open in a Panels view: each page is shown whole, then panel by panel, each zoomed to fill the screen, in reading order. Inkwell finds the panels itself from the gutters between them, white or black. **Whole page** in the menu turns it off for that comic, and greys are dithered so shading doesn't come out in bands.
 - **Dashboard** is a page to leave on: a clock, the weather now and for the next days, your calendars, and lines and buttons from a small server on your computer, such as its load or a button that locks its screen. While it is open the Kindle doesn't go to sleep by itself, so it keeps itself up to date. It can also be the sleep screen. [The Dashboard](#the-dashboard) explains how to set it up.
 - **arXiv** fetches a paper by its number, such as `1706.03762`, and shows its title, authors and abstract. **Save offline** downloads the PDF to the `arxiv` folder and opens it in Books, and saved papers stay listed for reading without Wi-Fi.
+- **Library** browses the OPDS catalogue of a library server on your network, such as [BookOrbit](https://bookorbit.app), Calibre-Web or Kavita. It opens the catalogue's shelves, searches it when the server offers a search, and **Download and read** saves a book to the `documents` folder and opens it in Books. [The Library](#the-library) explains how to set it up.
 - **Doom** is the original shareware episode. The game is drawn into the top of the screen, dithered to black and white so each frame can use the fastest refresh, and played with an on-screen d-pad, Fire and Use buttons.
 - **Minecraft** is rd-132211, the first version of Minecraft from 2009, through [rdgeneric](https://github.com/pragyaangaur/can-it-run-minecraft). You can walk, dig and place blocks.
 - **TriKing** is a falling-block game where every piece has three cells. You tap the board to rotate, drag to move and flick down to drop.
@@ -38,7 +39,7 @@ These clips are from a real Kindle Paperwhite 3. Some are sped up, and each capt
 - **Sketch** is a drawing pad that saves pictures to the `sketches` folder.
 - **Wi-Fi** scans for networks and joins them with the on-screen keyboard.
 - **SSH** lets another computer on the same Wi-Fi log in to the Kindle. It shows the address and port to connect to, sets a password, and can keep SSH working while the Kindle sleeps. [SSH over Wi-Fi](#ssh-over-wi-fi) has the details.
-- **Settings** restarts or powers off the Kindle, opens the normal Kindle UI once, draws the battery over the last day, and shows memory and storage.
+- **Settings** restarts or powers off the Kindle, opens the normal Kindle UI once, sets a passcode, draws the battery over the last day, and shows memory and storage.
 
 The home screen also has a clock, the date, the battery and a frontlight slider. To move an app, drag it onto another place. The Kindle sleeps after 15 minutes without a touch in any app, or when you press the power button on the home screen or in Books, and it shows a night sky while it sleeps. When it wakes, the app is just as you left it. With Wi-Fi on, the clock sets itself from the network.
 
@@ -60,13 +61,13 @@ You need a **Kindle Paperwhite 3** (the 7th generation, from 2015) or a **Kindle
 
 | Device | Recommended release | Hardware coverage |
 | --- | --- | --- |
-| Paperwhite 3 (7th gen, 5.16.2.1.1) | [v1.4.0 common](https://github.com/pragyaangaur/inkwell/releases/tag/v1.4.0) or [v1.2.0](https://github.com/pragyaangaur/inkwell/releases/tag/v1.2.0) | v1.2.0 booted and tested from scratch; v1.4.0 hardware testing pending |
-| Paperwhite 4 (10th gen, 5.18.1) | [v1.5.1 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.5.1) or v1.4.0 common | Contributor-tested app changes; final release image boot testing pending |
+| Paperwhite 3 (7th gen, 5.16.2.1.1) | [v1.6.0 common](https://github.com/pragyaangaur/inkwell/releases/tag/v1.6.0) or [v1.2.0](https://github.com/pragyaangaur/inkwell/releases/tag/v1.2.0) | v1.2.0 booted and tested from scratch; v1.6.0 hardware testing pending |
+| Paperwhite 4 (10th gen, 5.18.1) | [v1.7.0 PW4](https://github.com/pragyaangaur/inkwell/releases/tag/v1.7.0) or v1.6.0 common | Contributor-tested app changes; final release image boot testing pending |
 | Paperwhite 2 (6th gen) | Unsupported | [Scaling and startup issue #5](https://github.com/pragyaangaur/inkwell/issues/5) |
 | Kindle Basic 4 (KT4) | Unsupported | [Display support request #7](https://github.com/pragyaangaur/inkwell/issues/7) |
 | Paperwhite 5 (11th gen) | Unsupported | [Framebuffer and stock recovery report #10](https://github.com/pragyaangaur/inkwell/issues/10) |
 
-v1.4.0 adds custom typography, dictionaries, highlights and notes on the existing PW3/PW4 display paths. v1.5.0 adds landscape reading and the revised E Ink refresh and typing policy for the PW4. v1.5.1 includes [the PW4 Wi-Fi suspend/resume fix](https://github.com/pragyaangaur/inkwell/pull/24), which the contributor tested on firmware 5.18.1; testing the final release image is still pending. Hardware reports with the model, firmware, release version and the result of returning to the stock UI are welcome.
+v1.4.0 adds custom typography, dictionaries, highlights and notes on the existing PW3/PW4 display paths. v1.5.0 adds landscape reading and the revised E Ink refresh and typing policy for the PW4. v1.5.1 includes [the PW4 Wi-Fi suspend/resume fix](https://github.com/pragyaangaur/inkwell/pull/24), which the contributor tested on firmware 5.18.1; testing the final release image is still pending. v1.6.0 and v1.7.0 add OPDS Library, an optional passcode, a 20-app home grid, touch-node discovery and a two-hour limit on keeping SSH awake. Hardware reports with the model, firmware, release version and the result of returning to the stock UI are welcome.
 
 1. Download the `Inkwell` zip file from the release for your device in the table above and unzip it. It contains two folders, `linux` and `documents`.
 2. Connect the Kindle to your computer with a USB cable, so it shows up as a drive.
@@ -94,6 +95,8 @@ Tap an app to open it, and tap the round arrow in the top left corner to go back
 
 **The time zone.** Inkwell uses UTC until you tell it otherwise. Open `linux/timezone` on the Kindle's drive and replace `UTC` with your zone name, for example `Europe/London`, `America/New_York` or `Asia/Kolkata`. It takes effect at the next boot.
 
+**Passcode.** In Settings, tap **Passcode**, then **Set a passcode**, and type 4 to 8 digits twice. From then on the Kindle shows a keypad at boot and when it wakes, in every app, until the code is typed. After a sleep shorter than 5 minutes it wakes without asking. On the same page you can change that to **Never**, **1 min** or **15 min**. It always asks at boot, and after a wrong code was typed before the sleep. After five wrong codes in a row the keypad waits 30 seconds, then twice as long after each further wrong code, up to five minutes. Nothing is deleted. **Change passcode** and **Turn off passcode** ask for the current code first. Only a salted hash of the code is kept, in `linux/passcode` on the Kindle's drive, with the sleep setting in `linux/passcode-grace`, so both stay across updates. If you forget the code, delete that file: press the power button while the Inkwell splash shows at boot, which opens the normal Kindle UI once, then plug in the cable and delete `linux/passcode` from the drive. With SSH, `rm /mnt/us/linux/passcode` does the same. The passcode only keeps someone from picking up the Kindle and using Inkwell. It does not encrypt anything: your books and notes stay readable over USB in the normal Kindle UI and over SSH, and the normal Kindle UI itself is not locked.
+
 **Ghosting (PW4 edition).** E-ink keeps a faint trace of earlier pages. Inkwell flashes the whole screen when an app opens or closes, and after every few pages. Tap the clock on the home screen, or the page number in Books, to flash it at any time. **Aa** in Books sets its own interval. To flash more or less often, copy `linux/display.conf.example` on the Kindle's drive to `linux/display.conf` and set `full_refresh_pages`.
 
 **SSH to your computer.** On a Mac, turn on Remote Login in System Settings, under General and then Sharing. In the Terminal app, `ssh yourname@192.168.15.201` then connects to the Mac over the USB cable. The address is the one Inkwell hands the computer, and Linux computers work the same way with their SSH server running.
@@ -119,6 +122,12 @@ In Settings, tap **Software update**, then **Check for updates**. Inkwell asks G
 If the new version does not reach its home screen, the Kindle opens its normal UI once, and the next **Inkwell: start** brings back the version you had. To go back later, tap **Go back to the earlier version** on the same screen, or **Inkwell: roll back** in the Kindle library. The release must include this rollback, so the first release after 1.5.1 is the first one that can be installed this way. Your settings and apps go with the update. Everything in `linux/` on the drive stays where it is, and from inside the system the update takes the home screen's apps in your order, including ones you added such as Verso and their programs, the Kindle's name, its SSH host key and your files in `/root`. Apps the new release no longer ships drop off the home screen, and its new apps appear at the end. Release apps you removed stay removed. To keep anything else, such as a program you installed, add its path to `/etc/own/keep`. The update copies all of this when it downloads, and again when Inkwell restarts or powers off.
 
 Turn on **Beta releases** on the same screen to also get prereleases, such as `1.6.0-beta.1`. A beta channel still takes a newer stable release. The choice is the file `linux/update-beta` on the drive, so it stays through updates. An image updates from the GitHub repository that built it, so a fork's releases update from the fork. Each release on GitHub also runs a check in the `update-over-the-air` job: it downloads the release with the real updater, opens it, carries an owner's settings and apps into it, and lets the release's own `boot.sh` install it, confirm it and roll it back.
+
+## The Library
+
+The Library reads its settings from `linux/library.conf` on the Kindle's drive. Copy `linux/library.conf.example` from the release to `library.conf` and set `url =` to the address of your server's OPDS catalogue, such as `http://192.168.1.10:8765/api/v1/opds` for BookOrbit or `http://192.168.1.10:8083/opds` for Calibre-Web. Servers that ask for a login also need `user =` and `pass =`. BookOrbit wants an OPDS user from its settings, not your web login. The login travels unencrypted over `http://`, so keep it to a network you trust or use HTTPS. Library sends the configured login only when requesting URLs on the configured origin.
+
+Books are saved under their title with the ending for their format, preferring EPUB, then PDF, MOBI, FB2, CBZ and text. A book already in `documents` says "on device" and opens without Wi-Fi. Over SSH, `library --check` prints the start of the catalogue and `library --check "some words"` a search of it, without touching the screen. Reading progress stays on the Kindle and is not sent back to the server.
 
 ## Going back to the normal Kindle
 
@@ -154,7 +163,9 @@ The **SSH** app runs a second SSH server, on port 2022, that other computers on 
 
 This server accepts the password and also the keys in `linux/authorized_keys`. Only a hash of the password is saved, in `linux/ssh-password` on the drive, and **Remove password** deletes it and leaves keys as the only way in. Anyone on the same network can try passwords, so pick a long one, or use a key and remove the password. SSH stays on across reboots until you turn it off.
 
-A sleeping Kindle can't answer, so SSH normally pauses while the Kindle sleeps and comes back when it wakes. With **Keep on while asleep** turned on, the Kindle shows the sleep screen and turns off the frontlight, but it doesn't suspend, so SSH keeps working. That uses noticeably more battery. Press the power button to wake it as usual.
+A sleeping Kindle can't answer, so SSH normally pauses while the Kindle sleeps and comes back when it wakes. With **Keep on while asleep** turned on, the Kindle shows the sleep screen and turns off the frontlight, but it doesn't suspend for 2 hours, so SSH keeps working. That uses a percent or two of battery an hour, so after 2 hours it suspends anyway and SSH pauses until you press the power button. Press the power button to wake it as usual.
+
+Each suspend and wake adds a `Suspend` and a `Resume` line to `linux/battery.log`, next to the ten-minute samples, so the log shows how much a night asleep used.
 
 ## How it works
 

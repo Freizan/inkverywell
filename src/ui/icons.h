@@ -107,6 +107,16 @@ static void icon_cube(float cx, float cy, float s) {
     line(top[6], top[7], top[0], top[1], t, BLACK);
 }
 
+/* Three books standing on a shelf, the last one leaning. */
+static void icon_shelf(float cx, float cy, float s) {
+    float t = s * 0.06f, base = cy + s * 0.34f, w = s * 0.14f;
+    line(cx - s * 0.38f, base, cx + s * 0.38f, base, t, BLACK);
+    rrect_line(cx - s * 0.32f, cy - s * 0.30f, w, base - t / 2 - (cy - s * 0.30f), s * 0.02f, t, BLACK);
+    rrect_fill(cx - s * 0.14f, cy - s * 0.20f, w, base - t / 2 - (cy - s * 0.20f), s * 0.02f, 0x50);
+    float lean[] = {cx + s * 0.04f, base - t / 2, cx + s * 0.18f, base - t / 2, cx + s * 0.34f, cy - s * 0.24f, cx + s * 0.20f, cy - s * 0.28f};
+    poly_fill(lean, 4, BLACK);
+}
+
 static void icon_crown(float cx, float cy, float s) {
     float w = s * 0.62f, h = s * 0.42f, x = cx - w / 2, y = cy - h / 2 + s * 0.05f, t = s * 0.06f;
     float pts[] = {x, y + h, x, y, x + w * 0.27f, y + h * 0.5f, cx, y - h * 0.15f, x + w * 0.73f, y + h * 0.5f, x + w, y, x + w, y + h};
@@ -270,6 +280,7 @@ static void icon(const char *name, float cx, float cy, float s) {
     else if (!strcmp(name, "paper")) icon_paper(cx, cy, s);
     else if (!strcmp(name, "key")) icon_key(cx, cy, s);
     else if (!strcmp(name, "calendar")) icon_calendar(cx, cy, s);
+    else if (!strcmp(name, "shelf")) icon_shelf(cx, cy, s);
     else icon_drop(cx, cy, s);
 }
 
