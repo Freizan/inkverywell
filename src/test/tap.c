@@ -42,7 +42,9 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc >= 6 && strcmp(argv[1], "drag") == 0) {
-        int fd = touch_open(), steps = argc > 6 ? atoi(argv[6]) : 30;
+        int steps = argc > 6 ? atoi(argv[6]) : 30;
+        if (steps <= 0) return 2;
+        int fd = touch_open();
         int x0 = atoi(argv[2]), y0 = atoi(argv[3]), x1 = atoi(argv[4]), y1 = atoi(argv[5]);
         if (fd < 0) return 1;
         emit(fd, EV_ABS, ABS_MT_TRACKING_ID, 78);
