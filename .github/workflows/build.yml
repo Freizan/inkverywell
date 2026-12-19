@@ -97,3 +97,16 @@ jobs:
           cat .github/release-notes.md >> /tmp/inkwell-notes.md
           gh release create "v$V" dist/* --target "$GITHUB_SHA" --title "$TITLE" \
             --notes-file /tmp/inkwell-notes.md $PRE $LATEST
+
+  # Updates a stand-in Kindle to the release just published, as the owner's
+  # Kindle would: the update screen's check and download, then the restart
+  # that installs it, the one that confirms it, and a roll back.
+  update-over-the-air:
+    needs: [package, release]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update to the new release from GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ota-e2e.sh "$GITHUB_REPOSITORY" "${{ needs.package.outputs.version }}"
