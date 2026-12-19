@@ -4,7 +4,7 @@
 # own-init drive it. Its state lives on the userstore, so it survives a new
 # alpine.img:
 #   linux/ssh-wifi         present while it should run
-#   linux/ssh-wifi.awake   present to keep the Kindle awake while it sleeps
+#   linux/ssh-wifi.awake   present to keep the Kindle awake for 2 hours after it sleeps
 #   linux/ssh-password     root's password as a SHA-512 crypt hash, never the password
 # Usage: ssh-wifi start | stop | password | status | boot
 U=/mnt/us/linux

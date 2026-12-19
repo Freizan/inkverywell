@@ -149,7 +149,7 @@ static void draw_controls(void) {
     fill(0, AWAKE_Y - 10, W, LOGIN_Y - AWAKE_Y - 10, WHITE);
     awake_btn = (rect){W - MARGIN - 190, AWAKE_Y + 4, 190, 90};
     text(&f_ui_bold, 36, MARGIN, AWAKE_Y + 6, tr("Keep on while asleep", "Garder actif en veille"), BLACK);
-    text(&f_ui, 26, MARGIN, AWAKE_Y + 58, tr("It only looks asleep, and uses more battery", "\xC3\x89" "cran de veille seul, consomme plus de batterie"), 0x60);
+    text(&f_ui, 26, MARGIN, AWAKE_Y + 58, tr("For 2 hours after it sleeps, then it suspends", "Reste actif 2 h apr\xC3\xA8s la veille, puis se suspend"), 0x60);
     pill(awake_btn, awake ? tr("On", "Oui") : tr("Off", "Non"), awake);
 
     fill(0, LOGIN_Y - 10, W, H - LOGIN_Y + 10, WHITE);

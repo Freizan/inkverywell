@@ -142,6 +142,8 @@ static const char *tr_app_label(const char *label) {
         {"Sketch", "Dessin"},
         {"Notes", "Notes"},
         {"Books", "Livres"},
+        {"Library", "Biblioth\xC3\xA8que"},
+        {"Files", "Fichiers"},
         {"Dashboard", "Tableau"},
         {"Chess", "\xC3\x89" "checs"},
         {"Settings", "R\xC3\xA9glages"},

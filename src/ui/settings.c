@@ -1,9 +1,10 @@
 /* settings: interface language (English / French), date, time zone, NTP clock
  * sync and manual clock setting, power controls (restart, power off, stock
- * Kindle UI), a 24-hour battery graph, and an About card. Exits 10, 11 or 12
- * to ask home (and through it own-init) for the Kindle UI, a reboot or power
- * off. */
+ * Kindle UI), the passcode (lock.h), a 24-hour battery graph, and an About
+ * card. Exits 10, 11 or 12 to ask home (and through it own-init) for the
+ * Kindle UI, a reboot or power off. */
 #include "ui.h"
+#include "lock.h"
 #include <ctype.h>
 #include <strings.h>
 #include <sys/statvfs.h>
@@ -468,7 +469,7 @@ static int cur_tab = TAB_GENERAL;
 static rect tab_gen_btn, tab_sys_btn;
 static rect lang_en_btn, lang_fr_btn;
 static rect tz_btn, sync_btn, manual_btn;
-static rect restart_btn, off_btn, kindle_btn;
+static rect restart_btn, off_btn, kindle_btn, passcode_btn;
 
 static void about_row(int *y, const char *k, const char *v) {
     char fit[120];
@@ -584,12 +585,17 @@ static void draw_general(void) {
 
     /* Power / System */
     text(&f_ui_bold, 40, MARGIN, 968, tr("Power", "Alimentation"), BLACK);
-    restart_btn = (rect){MARGIN, 1032, bw, 104};
-    off_btn = (rect){MARGIN + bw + 32, 1032, bw, 104};
-    kindle_btn = (rect){MARGIN, 1158, W - 2 * MARGIN, 104};
+    char hash[160];
+    restart_btn = (rect){MARGIN, 1024, bw, 96};
+    off_btn = (rect){MARGIN + bw + 32, 1024, bw, 96};
+    kindle_btn = (rect){MARGIN, 1134, W - 2 * MARGIN, 96};
+    passcode_btn = (rect){MARGIN, 1244, W - 2 * MARGIN, 96};
     pill(restart_btn, tr("Restart", "Red\xC3\xA9marrer"), 0);
     pill(off_btn, tr("Power off", "\xC3\x89teindre"), 0);
     pill(kindle_btn, tr("Open the stock Kindle UI once", "Ouvrir l'interface Kindle d'origine"), 0);
+    pill(passcode_btn, passcode_load(hash, sizeof hash)
+                           ? tr("Passcode: on", "Code d'acc\xC3\xA8s : activ\xC3\xA9")
+                           : tr("Passcode: off", "Code d'acc\xC3\xA8s : d\xC3\xA9sactiv\xC3\xA9"), 0);
 }
 
 static void draw_system(void) {
@@ -641,6 +647,110 @@ static void draw(void) {
     flip();
 }
 
+/* Asks for the current passcode, if one is set. 1 when it was typed right. */
+static int passcode_confirm(void) {
+    char hash[160], code[PASSCODE_MAX + 1];
+    if (!passcode_load(hash, sizeof hash)) return 1;
+    const char *msg = tr("Enter the current passcode", "Saisissez le code d'acc\xC3\xA8s actuel");
+    for (;;) {
+        if (keypad(tr("Passcode", "Code d'acc\xC3\xA8s"), msg, code, 1, 0) != 1) return 0;
+        if (passcode_matches(code, hash)) return 1;
+        msg = tr("Wrong passcode, try again", "Code incorrect, r\xC3\xA9" "essayez");
+    }
+}
+
+/* Asks for a new passcode twice and saves it. Returns what to tell the
+ * owner, or 0 when they went back. */
+static const char *passcode_set(void) {
+    char code[PASSCODE_MAX + 1], again[PASSCODE_MAX + 1];
+    const char *msg = tr("Choose 4 to 8 digits", "Choisissez 4 \xC3\xA0 8 chiffres");
+    if (!passcode_confirm()) return 0;
+    for (;;) {
+        if (keypad(tr("Passcode", "Code d'acc\xC3\xA8s"), msg, code, 1, 0) != 1) return 0;
+        if (!passcode_valid(code)) { msg = tr("Use 4 to 8 digits", "Utilisez 4 \xC3\xA0 8 chiffres"); continue; }
+        if (keypad(tr("Passcode", "Code d'acc\xC3\xA8s"), tr("Enter it again", "Saisissez-le \xC3\xA0 nouveau"),
+                   again, 1, 0) != 1) return 0;
+        if (!strcmp(code, again)) break;
+        msg = tr("They differ, choose again", "Ils diff\xC3\xA8rent, recommencez");
+    }
+    return passcode_save(code) ? tr("Couldn't save the passcode", "Impossible d'enregistrer le code")
+                              : tr("Passcode on", "Code d'acc\xC3\xA8s activ\xC3\xA9");
+}
+
+static const char *passcode_turn_off(void) {
+    if (!passcode_confirm()) return 0;
+    return passcode_clear() ? tr("Couldn't remove the passcode", "Impossible de supprimer le code")
+                            : tr("Passcode off", "Code d'acc\xC3\xA8s d\xC3\xA9sactiv\xC3\xA9");
+}
+
+/* ---- the passcode page ---------------------------------------------------- */
+
+static const int grace_choices[4] = {0, 1, 5, 15};
+static const char *grace_label(int i) {
+    static const char *const en[4] = {"Never", "1 min", "5 min", "15 min"};
+    static const char *const fr[4] = {"Jamais", "1 min", "5 min", "15 min"};
+    return (ui_lang() == LANG_FR ? fr : en)[i];
+}
+static rect set_btn, clear_btn, grace_btns[4];
+
+static void passcode_draw(void) {
+    char hash[160];
+    int on = passcode_load(hash, sizeof hash), bw = (W - 2 * MARGIN - 40) / 2;
+    header(tr("Passcode", "Code d'acc\xC3\xA8s"));
+    text(&f_ui, 34, MARGIN, 200,
+         on ? tr("Asked at boot and when the Kindle wakes.", "Demand\xC3\xA9 au d\xC3\xA9marrage et au r\xC3\xA9veil.")
+            : tr("Off. A passcode locks Inkwell at boot", "D\xC3\xA9sactiv\xC3\xA9. Un code verrouille Inkwell au d\xC3\xA9marrage"), 0x40);
+    text(&f_ui, 34, MARGIN, 250,
+         on ? tr("Your files stay readable over USB and SSH.", "Vos fichiers restent lisibles en USB et SSH.")
+            : tr("and when the Kindle wakes.", "et au r\xC3\xA9veil du Kindle."), 0x40);
+    set_btn = (rect){MARGIN, 330, on ? bw : W - 2 * MARGIN, 110};
+    clear_btn = on ? (rect){MARGIN + bw + 40, 330, bw, 110} : (rect){0, 0, 0, 0};
+    pill(set_btn, on ? tr("Change passcode", "Changer le code") : tr("Set a passcode", "D\xC3\xA9" "finir un code"), 0);
+    if (on) pill(clear_btn, tr("Turn off passcode", "D\xC3\xA9sactiver le code"), 0);
+    text(&f_ui_bold, 40, MARGIN, 500,
+         tr("Skip it after a short sleep", "Ne pas le demander apr\xC3\xA8s un court sommeil"), BLACK);
+    text(&f_ui, 30, MARGIN, 580,
+         tr("Up to this long asleep, waking needs no passcode.", "Jusqu'\xC3\xA0 cette dur\xC3\xA9" "e de veille, aucun code au r\xC3\xA9veil."), 0x40);
+    text(&f_ui, 30, MARGIN, 625,
+         tr("It is always asked at boot and after a wrong one.", "Il est toujours demand\xC3\xA9 au d\xC3\xA9marrage et apr\xC3\xA8s une erreur."), 0x40);
+    int gw = (W - 2 * MARGIN - 3 * 24) / 4, grace = grace_load();
+    for (int i = 0; i < 4; i++) {
+        grace_btns[i] = (rect){MARGIN + i * (gw + 24), 700, gw, 100};
+        pill(grace_btns[i], grace_label(i), grace_choices[i] == grace);
+    }
+    flip();
+}
+
+/* Sets, changes and turns off the passcode, and sets the grace. */
+static void passcode_page(void) {
+    passcode_draw();
+    for (;;) {
+        event e = input_wait(-1);
+        if (e.type == EV_POWER) { sleep_now(); continue; }
+        if (e.type == EV_DOWN) {
+            if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+            else if (hit(set_btn, e.x, e.y)) press_on(set_btn);
+            else if (hit(clear_btn, e.x, e.y)) press_on(clear_btn);
+            else for (int i = 0; i < 4; i++) if (hit(grace_btns[i], e.x, e.y)) press_on(grace_btns[i]);
+            continue;
+        }
+        if (e.type != EV_TAP) continue;
+        press_forget();
+        if (hit(back_btn, e.x, e.y)) return;
+        const char *done = 0;
+        if (hit(set_btn, e.x, e.y)) done = passcode_set();
+        else if (hit(clear_btn, e.x, e.y)) done = passcode_turn_off();
+        else {
+            for (int i = 0; i < 4; i++)
+                if (hit(grace_btns[i], e.x, e.y) && grace_save(grace_choices[i]))
+                    done = tr("Couldn't save the setting", "Impossible d'enregistrer ce r\xC3\xA9glage");
+        }
+        screen_taken_back();
+        passcode_draw();
+        if (done) { toast(done); sleep(2); passcode_draw(); }
+    }
+}
+
 int main(void) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
@@ -675,6 +785,7 @@ int main(void) {
                 else if (hit(restart_btn, e.x, e.y)) press_on(restart_btn);
                 else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
                 else if (hit(kindle_btn, e.x, e.y)) press_on(kindle_btn);
+                else if (hit(passcode_btn, e.x, e.y)) press_on(passcode_btn);
             }
             continue;
         }
@@ -706,6 +817,13 @@ int main(void) {
             if (hit(restart_btn, e.x, e.y)) return 11;
             if (hit(off_btn, e.x, e.y)) return 12;
             if (hit(kindle_btn, e.x, e.y)) return 10;
+            if (hit(passcode_btn, e.x, e.y)) {
+                press_forget();
+                passcode_page();
+                screen_taken_back();
+                draw();
+                continue;
+            }
         }
         press_off();
     }
