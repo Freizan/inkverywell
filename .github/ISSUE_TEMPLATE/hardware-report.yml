@@ -1,0 +1,106 @@
+name: Hardware report
+description: Report how Inkwell runs on a real Kindle Paperwhite
+title: "[Hardware] "
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing on a real Kindle. Please attach the logs requested
+        below; host-test and cross-build results are not a substitute for a
+        hardware report.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Kindle model
+      options:
+        - Paperwhite 3 (7th generation)
+        - Paperwhite 4 (10th generation)
+        - Paperwhite 5 (11th generation)
+        - Kindle Basic 4 (KT4)
+        - Paperwhite 2 (6th generation)
+        - Other / not listed
+    validations:
+      required: true
+  - type: input
+    id: generation
+    attributes:
+      label: Generation / board identifier
+      description: For example 7th gen (PW3), 10th gen (PW4), or the device-tree compatible string.
+  - type: input
+    id: firmware
+    attributes:
+      label: Kindle firmware version
+      placeholder: "e.g. 5.16.2.1.1 or 5.18.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Release edition
+      options:
+        - common (PW3/PW4)
+        - pw4
+        - Built from git (describe the commit below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Inkwell version or git commit
+      placeholder: "e.g. v1.7.0, or git describe --always"
+    validations:
+      required: true
+  - type: dropdown
+    id: stock-return
+    attributes:
+      label: Did returning to the stock Kindle UI work?
+      options:
+        - "Yes, once via Settings"
+        - "Yes, by pressing power during the splash"
+        - "No, it stayed in Inkwell"
+        - "No, the Kindle hung or rebooted repeatedly"
+        - Not tried
+    validations:
+      required: true
+  - type: dropdown
+    id: hardware-result
+    attributes:
+      label: Overall result
+      options:
+        - Boots and works normally
+        - Boots with visual/display issues
+        - Boots with touch/input issues
+        - Boots with Wi-Fi/network issues
+        - Does not boot Inkwell (returns stock or hangs)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: Steps to reproduce, screen/behaviour, and which apps were affected.
+    validations:
+      required: true
+  - type: textarea
+    id: boot-log
+    attributes:
+      label: boot.log excerpt
+      description: Relevant lines from linux/boot.log on the Kindle drive (especially board, drivers and exit code).
+      render: text
+  - type: textarea
+    id: own-log
+    attributes:
+      label: own.log excerpt
+      description: Relevant lines from /var/log/own.log inside Inkwell or over SSH.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I ran this on the Kindle hardware described above, not only in a host test or cross-build.
+          required: true
+        - label: I did not include private data such as Wi-Fi passwords, passcodes or SSH private keys.
+          required: true
