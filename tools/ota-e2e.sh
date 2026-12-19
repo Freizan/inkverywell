@@ -13,7 +13,9 @@ V=${2:?usage: tools/ota-e2e.sh owner/repo version [common|pw4]}
 EDITION=${3:-$(cat "$ROOT/release-target")}
 W=$(mktemp -d)
 cleanup() {
-    grep -qs "$W" /proc/mounts && sudo umount -d "$W/check" "$W/new" 2>/dev/null
+    for m in "$W/check" "$W/new"; do
+        if grep -qs " $m " /proc/mounts; then sudo umount -d "$m" || :; fi
+    done
     sudo rm -rf "$W"
 }
 trap cleanup EXIT HUP INT TERM
@@ -55,6 +57,7 @@ echo "CI Kindle" > "$W/old/etc/own/name"
 echo "a note" > "$W/old/root/notes.txt"
 echo "a host key" > "$W/old/etc/dropbear/dropbear_ed25519_host_key"
 printf '#!/bin/sh\necho mine\n' > "$W/old/usr/local/bin/mine"
+chmod +x "$W/old/usr/local/bin/mine"
 echo "the running image" > "$U/alpine.img"
 
 got=$(upd check)
