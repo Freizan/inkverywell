@@ -12,12 +12,6 @@
 
 #define DAY (24 * 3600)
 
-static void read_str(const char *path, char *out, int n) {
-    FILE *f = fopen(path, "r");
-    out[0] = 0;
-    if (f) { if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0; fclose(f); }
-}
-
 static rect restart_btn, off_btn, kindle_btn, passcode_btn;
 
 static void about_row(int *y, const char *k, const char *v) {
