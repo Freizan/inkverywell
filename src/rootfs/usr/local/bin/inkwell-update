@@ -7,40 +7,48 @@
 #                            staged update again (own-init, at shutdown)
 #   inkwell-update cancel    removes a staged update
 #   inkwell-update rollback  asks the next boot for the previous version
+#   inkwell-update channel [stable|beta]  shows or sets which releases it takes
 # The running image is never changed. A staged update waits beside it as
 # alpine.img.new and boot.sh.new, and boot.sh installs it before it mounts
 # anything, keeping the current image as alpine.img.old. An interrupted
 # download carries on where it stopped when run again.
 U=/mnt/us/linux
 S=$U/update
-RELEASES=https://api.github.com/repos/pragyaangaur/inkwell/releases
+# The repository that built this image, so a fork's builds update from the fork.
+REPO=$(cat /etc/own/release-repo 2>/dev/null || echo pragyaangaur/inkwell)
+RELEASES=https://api.github.com/repos/$REPO/releases
+# Beta also takes prereleases. The choice is on the drive, so it outlasts updates.
+BETA=$U/update-beta
 IMAGE_MB=1100 # alpine.img unpacks to 1 GB (SIZE in build-rootfs.sh)
 OLD=                  # this system's root
 NEW=/run/own/update   # where carry opens the staged image
 
 current() { cat /etc/own/version 2>/dev/null || echo unknown; }
 edition() { if [ -f /etc/own/pw4-release ]; then echo pw4; else echo common; fi; }
+channel_now() { if [ -f "$BETA" ]; then echo beta; else echo stable; fi; }
 size() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
 
 # Both editions upload Inkwell-<version>.zip, so only the release title tells
 # them apart. A version that is not a number, such as a commit, is older than
-# every release.
+# every release. The stable channel skips prereleases; beta takes both.
 PICK='
 import json, sys
-current, edition = sys.argv[1], sys.argv[2]
+current, edition, channel = sys.argv[1], sys.argv[2], sys.argv[3]
 title = {"pw4": "Paperwhite 4", "common": "Common"}[edition]
 
 def key(v):
-    """1.10.0 is newer than 1.9.2, and 1.6.0 is newer than 1.6.0-rc.1."""
+    """1.10.0 is newer than 1.9.2, 1.6.0 is newer than 1.6.0-beta.2, and
+    beta.10 is newer than beta.9."""
     core, _, pre = v.partition("-")
-    return [int(n) for n in core.split(".")], pre == ""
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")] if pre else []
+    return [int(n) for n in core.split(".")], pre == "", parts
 
 best = None
 for r in json.load(sys.stdin):
     v = r["tag_name"].removeprefix("v")
     assets = {a["name"]: a for a in r["assets"]}
     zip_, sums = assets.get(f"Inkwell-{v}.zip"), assets.get("SHA256SUMS")
-    if r["draft"] or r["prerelease"] or title not in (r["name"] or "") or not zip_ or not sums:
+    if r["draft"] or (r["prerelease"] and channel != "beta") or title not in (r["name"] or "") or not zip_ or not sums:
         continue
     try:
         k = key(v)
@@ -64,7 +72,7 @@ newest() {
         echo "Could not reach GitHub. Is Wi-Fi on?" >&2
         return 2
     fi
-    python3 -c "$PICK" "$(current)" "$(edition)" < "$S/releases.json"
+    python3 -c "$PICK" "$(current)" "$(edition)" "$(channel_now)" < "$S/releases.json"
 }
 
 # Is file $1 the file $2 that the SHA256SUMS file $3 lists? The hashes are
@@ -298,8 +306,18 @@ carry_again() {
     sync
 }
 
+channel() {
+    case "${1-}" in
+    "") channel_now ;;
+    beta) touch "$BETA" || exit 1; sync ;;
+    stable) rm -f "$BETA" || exit 1; sync ;;
+    *) echo "usage: inkwell-update channel [stable|beta]"; exit 1 ;;
+    esac
+}
+
 case "$1" in
 check | download | cancel | rollback) "$1" ;;
+channel) channel "${2-}" ;;
 carry) carry_again ;;
-*) echo "usage: inkwell-update check|download|carry|cancel|rollback"; exit 1 ;;
+*) echo "usage: inkwell-update check|download|carry|cancel|rollback|channel"; exit 1 ;;
 esac

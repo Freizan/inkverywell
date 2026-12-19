@@ -49,6 +49,8 @@ cp -R src/rootfs/. "$S/" # "dir/." copies the contents with both BSD and GNU cp
 if [ "$RELEASE_TARGET" = pw4 ]; then touch "$S/etc/own/pw4-release"; fi
 # The release version, which inkwell-update compares with GitHub's releases.
 [ -n "${INKWELL_VERSION:-}" ] && echo "$INKWELL_VERSION" > "$S/etc/own/version"
+# The repository whose releases it updates from (GitHub Actions sets it).
+[ -n "${INKWELL_REPO:-}" ] && echo "$INKWELL_REPO" > "$S/etc/own/release-repo"
 # The home screen's apps as released, so an update can tell the ones the
 # owner added from the ones a release dropped.
 cp "$S/etc/own/apps" "$S/etc/own/apps.release"

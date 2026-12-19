@@ -1,19 +1,22 @@
 /* update: Settings' software update screen. Shows this image's version and
  * edition, checks GitHub for a newer release of that edition, and downloads
  * and stages it with inkwell-update. It can also ask for the earlier version
- * back. boot.sh does the install or the rollback at the next restart, before
- * it mounts the image, so this screen never changes the running system.
+ * back, and switch between stable releases and betas. boot.sh does the
+ * install or the rollback at the next restart, before it mounts the image,
+ * so this screen never changes the running system.
  * Exits 11 to restart now; Settings passes that on to home and own-init. */
 #include "ui.h"
 
 #define HELPER "/usr/local/bin/inkwell-update"
 #define LINUX "/mnt/us/linux"
 #define MESSAGE_Y 560
+#define BETA_Y 960
+#define BETA_FLAG LINUX "/update-beta"
 
 static char version[32], staged[32], available[32], message[200];
 static long long available_bytes;
-static int pw4, has_old, rollback_asked;
-static rect main_btn, second_btn, back_old_btn;
+static int pw4, has_old, rollback_asked, beta;
+static rect main_btn, second_btn, back_old_btn, beta_btn;
 
 static void read_line(const char *path, char *out, int n) {
     FILE *f = fopen(path, "r");
@@ -28,6 +31,7 @@ static void read_state(void) {
     read_line(LINUX "/UPDATE_READY", staged, sizeof staged);
     has_old = access(LINUX "/alpine.img.old", F_OK) == 0;
     rollback_asked = access(LINUX "/ROLLBACK", F_OK) == 0;
+    beta = access(BETA_FLAG, F_OK) == 0;
 }
 
 static void card_row(int y, const char *k, const char *v) {
@@ -79,6 +83,10 @@ static void draw(void) {
             pill(back_old_btn, "Go back to the earlier version", 0);
         }
     }
+    beta_btn = (rect){W - MARGIN - 190, BETA_Y + 4, 190, 90};
+    text(&f_ui_bold, 36, MARGIN, BETA_Y + 6, "Beta releases", BLACK);
+    text(&f_ui, 26, MARGIN, BETA_Y + 58, "Test versions, before they are released", 0x60);
+    pill(beta_btn, beta ? "On" : "Off", beta);
     text_center(&f_ui, 26, W / 2, H - 150, "An update installs when the Kindle restarts. If it fails", 0x60);
     text_center(&f_ui, 26, W / 2, H - 110, "to start, Inkwell goes back to the version you have now.", 0x60);
     flip();
@@ -160,6 +168,7 @@ int main(void) {
             else if (hit(main_btn, e.x, e.y)) press_on(main_btn);
             else if (hit(second_btn, e.x, e.y)) press_on(second_btn);
             else if (hit(back_old_btn, e.x, e.y)) press_on(back_old_btn);
+            else if (hit(beta_btn, e.x, e.y)) press_on(beta_btn);
             continue;
         }
         if (e.type != EV_TAP) continue;
@@ -174,6 +183,13 @@ int main(void) {
             else helper("cancel");
         } else if (hit(back_old_btn, e.x, e.y)) {
             helper("rollback");
+        } else if (hit(beta_btn, e.x, e.y)) {
+            /* What is offered changes, so the next tap checks again. */
+            if (beta) unlink(BETA_FLAG);
+            else { FILE *f = fopen(BETA_FLAG, "w"); if (f) fclose(f); }
+            sync();
+            available[0] = 0;
+            snprintf(message, sizeof message, beta ? "Stable releases only." : "Betas too. Check for updates to see them.");
         } else {
             press_off();
             continue;

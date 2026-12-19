@@ -156,7 +156,7 @@ BOOT='roll_back() {'
 make_zip 1.10.0 "$BOOT"
 sums 1.10.0
 size=$(wc -c < "$W/dl/Inkwell-1.10.0.zip" | tr -d ' ')
-releases <<'EOF'
+main_releases() { releases <<'EOF'
 Inkwell 2.0.0 — Paperwhite 4|v2.0.0|0|0|0
 Inkwell 1.13.0 — Paperwhite 4|v1.13.0|1|0|1
 Inkwell 1.12.0 — Paperwhite 4|v1.12.0|0|1|1
@@ -165,6 +165,8 @@ Inkwell 1.10.0 — Paperwhite 4|v1.10.0|0|0|1
 Inkwell 1.9.2 — Paperwhite 4|v1.9.2|0|0|1
 Inkwell 1.3.0|v1.3.0|0|0|1
 EOF
+}
+main_releases
 
 # Versions compare as numbers, prereleases come before their release, and
 # drafts, prereleases, releases without checksums and the other edition are
@@ -178,6 +180,37 @@ as unknown pw4; expect_check "available 1.10.0 $size" "unknown pw4"
 as 9b50a5e pw4; expect_check "available 1.10.0 $size" "a commit build"
 as 1.4.0 common; expect_check "available 1.11.0 1" "1.4.0 common"
 as 1.11.0 common; expect_check "current 1.11.0" "1.11.0 common"
+
+# The beta channel, a file on the drive, also takes prereleases, ordered by
+# their numbers, and still takes a newer stable release.
+sh "$W/inkwell-update" channel beta
+[ "$(sh "$W/inkwell-update" channel)" = beta ] && [ -f "$U/update-beta" ] || fail "the beta channel was not set"
+as 1.10.0 pw4; expect_check "available 1.12.0 1" "beta 1.10.0 pw4"
+releases <<'EOF'
+Inkwell 1.7.0-beta.11 — Paperwhite 4|v1.7.0-beta.11|0|1|1
+Inkwell 1.7.0-beta.10 — Common (PW3/PW4)|v1.7.0-beta.10|0|1|1
+Inkwell 1.7.0-beta.9 — Common (PW3/PW4)|v1.7.0-beta.9|0|1|1
+Inkwell 1.6.0 — Common (PW3/PW4)|v1.6.0|0|0|1
+EOF
+as 1.7.0-beta.9 common; expect_check "available 1.7.0-beta.10 1" "beta 1.7.0-beta.9"
+as 1.7.0-beta.10 common; expect_check "current 1.7.0-beta.10" "beta 1.7.0-beta.10"
+as 1.6.0 common; expect_check "available 1.7.0-beta.10 1" "beta 1.6.0"
+sh "$W/inkwell-update" channel stable
+[ "$(sh "$W/inkwell-update" channel)" = stable ] && [ ! -f "$U/update-beta" ] || fail "the stable channel was not set"
+as 1.6.0 common; expect_check "current 1.6.0" "stable 1.6.0"
+as 1.6.0-beta.3 common; expect_check "available 1.6.0 1" "stable 1.6.0-beta.3"
+main_releases
+
+# Releases come from the repository that built the image, or upstream.
+repo_url() {
+    sed "s|/etc/own/release-repo|$W/etc/release-repo|" "$ROOT/src/rootfs/usr/local/bin/inkwell-update" |
+        grep -E '^(REPO|RELEASES)=' > "$W/repo.sh"
+    (. "$W/repo.sh"; echo "$RELEASES")
+}
+[ "$(repo_url)" = https://api.github.com/repos/pragyaangaur/inkwell/releases ] || fail "the default repository is $(repo_url)"
+echo jellydn/inkwell > "$W/etc/release-repo"
+[ "$(repo_url)" = https://api.github.com/repos/jellydn/inkwell/releases ] || fail "the image's repository is not used"
+rm "$W/etc/release-repo"
 
 # A good download is staged beside the running image, which stays as it was.
 echo running > "$U/alpine.img"
