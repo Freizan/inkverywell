@@ -105,12 +105,8 @@ static void wait_for_power(void) {
     }
 }
 
-static void sleep_now(void) {
-    /* Upright while asleep: the Dashboard draws its sleep screen straight
-     * onto the panel, which a turned refresh would cover. */
-    int turned = screen_turned;
-    screen_turn(UPRIGHT);
-    snapshot page = snap(0, 0, W, H);
+/* Shows the sleep screen and suspends until the power button wakes us. */
+static void sleep_once(void) {
     int awake = stay_awake();
     if (!draw_dashboard_sleep()) draw_night();
     if (awake) text_center(&f_ui, 28, W / 2, H - 86, "SSH over Wi-Fi stays on", 0x90);
@@ -136,6 +132,44 @@ static void sleep_now(void) {
         if (pw4) wlan("up");
     }
     if (light >= 0 && (f = fopen(SLEEP_LIGHT, "w"))) { fprintf(f, "%d\n", light); fclose(f); }
+}
+
+/* The passcode's hash, when one is set (see lock.h). */
+#ifndef PASSCODE_FILE
+#define PASSCODE_FILE "/mnt/us/linux/passcode"
+#endif
+
+/* With a passcode set, the lock app asks for it: 0 when it was typed, 1
+ * when the Kindle should sleep again. Anything else (no lock app, a crash)
+ * lets the owner in rather than locking them out of their own Kindle. */
+static int unlocked(void) {
+    if (access(PASSCODE_FILE, F_OK)) return 1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl("/usr/local/bin/lock", "lock", (char *)0);
+        _exit(127);
+    }
+    int st = 0;
+    if (pid < 0 || waitpid(pid, &st, 0) != pid) return 1;
+    return !WIFEXITED(st) || WEXITSTATUS(st) != 1;
+}
+
+/* Sleeps again until the passcode, if one is set, is typed. */
+static void lock_now(void) {
+    while (!unlocked()) {
+        input_drain(); /* the lock app already took the power button's press */
+        sleep_once();
+    }
+}
+
+static void sleep_now(void) {
+    /* Upright while asleep: the Dashboard draws its sleep screen straight
+     * onto the panel, which a turned refresh would cover. */
+    int turned = screen_turned;
+    screen_turn(UPRIGHT);
+    snapshot page = snap(0, 0, W, H);
+    sleep_once();
+    lock_now();
     unsnap(&page);
     refresh_all();
     input_drain();

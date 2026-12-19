@@ -1,8 +1,10 @@
-/* settings: restart, power off, the stock Kindle UI, a graph of the battery
- * over the last day (own-init logs it every ten minutes), and an About card
- * with what the device is doing. Exits 10, 11 or 12 to ask home (and through it
- * own-init) for the Kindle UI, a reboot or power off. */
+/* settings: restart, power off, the stock Kindle UI, the passcode (lock.h),
+ * a graph of the battery over the last day (own-init logs it every ten
+ * minutes), and an About card with what the device is doing. Exits 10, 11
+ * or 12 to ask home (and through it own-init) for the Kindle UI, a reboot or
+ * power off. */
 #include "ui.h"
+#include "lock.h"
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
@@ -17,7 +19,7 @@ static void read_str(const char *path, char *out, int n) {
     if (f) { if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0; fclose(f); }
 }
 
-static rect restart_btn, off_btn, kindle_btn;
+static rect restart_btn, off_btn, kindle_btn, passcode_btn, passcode_off_btn;
 
 static void about_row(int *y, const char *k, const char *v) {
     char fit[120];
@@ -78,16 +80,22 @@ static void draw(void) {
     char buf[160], a[64], b[64];
     header("Settings");
     int bw = (W - 2 * MARGIN - 40) / 2;
-    restart_btn = (rect){MARGIN, 210, bw, 110};
-    off_btn = (rect){MARGIN + bw + 40, 210, bw, 110};
-    kindle_btn = (rect){MARGIN, 350, W - 2 * MARGIN, 110};
+    char hash[160];
+    int passcode_on = passcode_load(hash, sizeof hash);
+    restart_btn = (rect){MARGIN, 186, bw, 100};
+    off_btn = (rect){MARGIN + bw + 40, 186, bw, 100};
+    kindle_btn = (rect){MARGIN, 306, W - 2 * MARGIN, 100};
+    passcode_btn = (rect){MARGIN, 426, passcode_on ? bw : W - 2 * MARGIN, 100};
+    passcode_off_btn = passcode_on ? (rect){MARGIN + bw + 40, 426, bw, 100} : (rect){0, 0, 0, 0};
     pill(restart_btn, "Restart", 0);
     pill(off_btn, "Power off", 0);
     pill(kindle_btn, "Open the stock Kindle UI once", 0);
+    pill(passcode_btn, passcode_on ? "Change passcode" : "Set a passcode", 0);
+    if (passcode_on) pill(passcode_off_btn, "Turn off passcode", 0);
 
-    text(&f_serif_bold, 52, MARGIN, 490, "Battery", BLACK);
-    battery_graph(MARGIN, 566, W - 2 * MARGIN, 270);
-    int y = 870;
+    text(&f_serif_bold, 52, MARGIN, 550, "Battery", BLACK);
+    battery_graph(MARGIN, 624, W - 2 * MARGIN, 210);
+    int y = 866;
     text(&f_serif_bold, 52, MARGIN, y, "About this Kindle", BLACK);
     y += 90;
     rrect_line(MARGIN, y - 20, W - 2 * MARGIN, 50 * 8 + 24, 24, 3, BLACK);
@@ -123,6 +131,39 @@ static void draw(void) {
     flip();
 }
 
+/* Asks for the current passcode, if one is set. 1 when it was typed right. */
+static int passcode_confirm(void) {
+    char hash[160], code[PASSCODE_MAX + 1];
+    if (!passcode_load(hash, sizeof hash)) return 1;
+    const char *msg = "Enter the current passcode";
+    for (;;) {
+        if (keypad("Passcode", msg, code, 1, 0) != 1) return 0;
+        if (passcode_matches(code, hash)) return 1;
+        msg = "Wrong passcode, try again";
+    }
+}
+
+/* Asks for a new passcode twice and saves it. Returns what to tell the
+ * owner, or 0 when they went back. */
+static const char *passcode_set(void) {
+    char code[PASSCODE_MAX + 1], again[PASSCODE_MAX + 1];
+    const char *msg = "Choose 4 to 8 digits";
+    if (!passcode_confirm()) return 0;
+    for (;;) {
+        if (keypad("Passcode", msg, code, 1, 0) != 1) return 0;
+        if (!passcode_valid(code)) { msg = "Use 4 to 8 digits"; continue; }
+        if (keypad("Passcode", "Enter it again", again, 1, 0) != 1) return 0;
+        if (!strcmp(code, again)) break;
+        msg = "They differ, choose again";
+    }
+    return passcode_save(code) ? "Couldn't save the passcode" : "Passcode on";
+}
+
+static const char *passcode_turn_off(void) {
+    if (!passcode_confirm()) return 0;
+    return passcode_clear() ? "Couldn't remove the passcode" : "Passcode off";
+}
+
 int main(void) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
@@ -135,6 +176,8 @@ int main(void) {
             else if (hit(restart_btn, e.x, e.y)) press_on(restart_btn);
             else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
             else if (hit(kindle_btn, e.x, e.y)) press_on(kindle_btn);
+            else if (hit(passcode_btn, e.x, e.y)) press_on(passcode_btn);
+            else if (hit(passcode_off_btn, e.x, e.y)) press_on(passcode_off_btn);
             continue;
         }
         if (e.type != EV_TAP) continue;
@@ -143,6 +186,14 @@ int main(void) {
         if (hit(restart_btn, e.x, e.y)) return 11;
         if (hit(off_btn, e.x, e.y)) return 12;
         if (hit(kindle_btn, e.x, e.y)) return 10;
+        if (hit(passcode_btn, e.x, e.y) || hit(passcode_off_btn, e.x, e.y)) {
+            press_forget();
+            const char *done = hit(passcode_btn, e.x, e.y) ? passcode_set() : passcode_turn_off();
+            screen_taken_back();
+            draw();
+            if (done) { toast(done); sleep(2); draw(); }
+            continue;
+        }
         press_off();
     }
 }
