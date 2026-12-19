@@ -120,34 +120,50 @@ carry_into() {
         # Never the whole system, the Kindle's own mounts or the drive.
         case "$p" in / | /mnt* | /proc* | /sys* | /dev* | /run* | /tmp* | *..*) continue ;; esac
         [ -e "$OLD$p" ] || continue
-        rm -rf "$NEW$p"
-        mkdir -p "$(dirname "$NEW$p")"
+        rm -rf "$NEW$p" || return 1
+        mkdir -p "$(dirname "$NEW$p")" || return 1
         cp -a "$OLD$p" "$NEW$p" || return 1
     done
     # The owner's own paths join the new list, for the update after this one.
     if [ -f "$OLD/etc/own/keep" ]; then
         awk 'FNR == NR { seen[$0] = 1; print; next } /^\// && !seen[$0]' "$NEW/etc/own/keep" "$OLD/etc/own/keep" \
-            > "$NEW/etc/own/keep.new" && mv -f "$NEW/etc/own/keep.new" "$NEW/etc/own/keep"
+            > "$NEW/etc/own/keep.new" || return 1
+        mv -f "$NEW/etc/own/keep.new" "$NEW/etc/own/keep" || return 1
     fi
     programs=$(python3 -c "$MERGE_APPS" "$OLD/etc/own" "$NEW/etc/own") || return 1
     for p in $programs; do
         [ -e "$OLD$p" ] && [ ! -e "$NEW$p" ] || continue
-        mkdir -p "$(dirname "$NEW$p")"
+        mkdir -p "$(dirname "$NEW$p")" || return 1
         cp -a "$OLD$p" "$NEW$p" || return 1
     done
 }
 
+# Is alpine.img.new still attached to a loop device? While it is, nothing may
+# delete it or mark it ready: the drive can go to a computer over USB while
+# the loop still writes to it, which has lost an image before.
+new_image_open() { grep -qs 'alpine\.img\.new' /sys/block/loop*/loop/backing_file; }
+
 # Opens alpine.img.new and copies the owner's settings and apps into it. The
 # Kindle's own mount opens it, as boot.sh does, since that one knows the
 # Kindle's loop devices; there this system is /mnt/own and the drive is
-# /mnt/base-us.
+# /mnt/base-us. Returns 0 when it copied everything and closed the image,
+# 1 when it failed and the image is closed (the caller removes it), and 2
+# when the image may still be open (the caller keeps it, and the next boot,
+# which has no loop devices left, lets the next download replace it).
 carry() {
-    mkdir -p "$NEW"
-    kindle mount -o loop,noatime -t ext3 /mnt/base-us/linux/alpine.img.new "/mnt/own$NEW" || return 1
+    if new_image_open; then echo "alpine.img.new is already open."; return 2; fi
+    mkdir -p "$NEW" || return 1
+    if ! kindle mount -o loop,noatime -t ext3 /mnt/base-us/linux/alpine.img.new "/mnt/own$NEW"; then
+        if new_image_open; then return 2; fi
+        return 1
+    fi
     carry_into
     rc=$?
     sync
-    kindle umount -d "/mnt/own$NEW"
+    if ! kindle umount -d "/mnt/own$NEW" || new_image_open; then
+        echo "Could not close alpine.img.new. Restart the Kindle before you update."
+        return 2
+    fi
     return $rc
 }
 
@@ -157,13 +173,15 @@ check() {
 }
 
 download() {
+    refuse_if_open
     r=$(newest) || exit 2
     [ -n "$r" ] || { echo "Inkwell $(current) is the newest version."; exit 0; }
     set -- $r
     v=$1 bytes=$2 zip_url=$3 sums_url=$4
     zip=$S/Inkwell-$v.zip.part
     # A staged update that is being replaced must never install half done.
-    rm -f "$U/UPDATE_READY" "$U/alpine.img.new" "$U/boot.sh.new"
+    rm -f "$U/UPDATE_READY" "$U/alpine.img.new" "$U/boot.sh.new" || {
+        echo "Could not remove the update staged before."; exit 1; }
     sync
     for f in "$S"/*.zip.part; do [ "$f" = "$zip" ] || rm -f "$f"; done
     free_kb=$(df -Pk "$U" | awk 'NR == 2 {print $4}')
@@ -188,7 +206,7 @@ download() {
     fi
 
     echo "Unpacking it..."
-    unzip -p "$zip" linux/boot.sh > "$S/boot.sh"
+    unzip -p "$zip" linux/boot.sh > "$S/boot.sh" || { echo "Could not unpack it. Try again."; exit 1; }
     # boot.sh decides whether a new image stays. One that cannot roll back
     # could leave a failed update in place, so that release needs USB.
     if ! grep -q '^roll_back()' "$S/boot.sh"; then
@@ -201,32 +219,56 @@ download() {
         echo "Could not unpack it. Is the Kindle's storage full?"
         exit 1
     fi
-    mv -f "$U/alpine.img.new.part" "$U/alpine.img.new"
+    mv -f "$U/alpine.img.new.part" "$U/alpine.img.new" || { echo "Could not unpack it. Try again."; exit 1; }
     echo "Copying your settings and apps into it..."
-    if ! carry; then
-        rm -f "$U/alpine.img.new"
+    carry
+    case $? in
+    0) ;;
+    1) rm -f "$U/alpine.img.new"
         echo "Could not copy your settings and apps into Inkwell $v, so it was not kept."
+        exit 1 ;;
+    *) echo "Inkwell $v was not kept."
+        exit 1 ;;
+    esac
+    # The Inkwell scripts in the Kindle library, such as "Inkwell: roll back".
+    if ! unzip -o -q "$zip" 'documents/*' -d "$U/.." || ! mv -f "$S/boot.sh" "$U/boot.sh.new"; then
+        rm -f "$U/alpine.img.new" "$U/boot.sh.new"
+        echo "Could not unpack it. Is the Kindle's storage full?"
         exit 1
     fi
-    # The Inkwell scripts in the Kindle library, such as "Inkwell: roll back".
-    unzip -o -q "$zip" 'documents/*' -d "$U/.."
-    mv -f "$S/boot.sh" "$U/boot.sh.new"
     sync
-    echo "$v" > "$U/UPDATE_READY"
+    # Ready comes last, and only in full.
+    if ! { echo "$v" > "$U/UPDATE_READY.part" && mv -f "$U/UPDATE_READY.part" "$U/UPDATE_READY"; }; then
+        rm -f "$U/UPDATE_READY.part"
+        echo "Could not mark Inkwell $v ready. Is the Kindle's storage full?"
+        exit 1
+    fi
     rm -rf "$S"
     sync
     echo "Inkwell $v is ready. It installs when the Kindle restarts."
 }
 
+# Stops a command that would remove or replace alpine.img.new while it is
+# open. The marker goes, so the next boot does not install it.
+refuse_if_open() {
+    new_image_open || return 0
+    rm -f "$U/UPDATE_READY"
+    sync
+    echo "alpine.img.new is still open. Restart the Kindle, then try again."
+    exit 1
+}
+
 cancel() {
-    rm -rf "$U/UPDATE_READY" "$U/alpine.img.new" "$U/alpine.img.new.part" "$U/boot.sh.new" "$S"
+    refuse_if_open
+    rm -rf "$U/UPDATE_READY" "$U/alpine.img.new" "$U/alpine.img.new.part" "$U/boot.sh.new" "$S" || {
+        echo "Could not remove the update."; exit 1; }
     sync
     echo "The update was removed."
 }
 
 rollback() {
     [ -f "$U/alpine.img.old" ] || { echo "No earlier version is kept on this Kindle."; exit 1; }
-    touch "$U/ROLLBACK"
+    touch "$U/ROLLBACK" || { echo "Could not ask for the earlier version."; exit 1; }
     sync
     echo "The earlier version comes back when the Kindle restarts."
 }
@@ -237,14 +279,22 @@ rollback() {
 carry_again() {
     [ -f "$U/UPDATE_READY" ] || exit 0
     v=$(cat "$U/UPDATE_READY")
-    rm -f "$U/UPDATE_READY"
+    rm -f "$U/UPDATE_READY" || { echo "Could not take Inkwell $v off the restart."; exit 1; }
     sync
-    if ! carry; then
-        cancel > /dev/null
+    carry
+    case $? in
+    0) ;;
+    1) cancel > /dev/null
         echo "Could not copy your settings and apps into Inkwell $v, so it was removed."
+        exit 1 ;;
+    *) echo "Inkwell $v waits for the next download."
+        exit 1 ;;
+    esac
+    if ! { echo "$v" > "$U/UPDATE_READY.part" && mv -f "$U/UPDATE_READY.part" "$U/UPDATE_READY"; }; then
+        rm -f "$U/UPDATE_READY.part"
+        echo "Could not mark Inkwell $v ready again."
         exit 1
     fi
-    echo "$v" > "$U/UPDATE_READY"
     sync
 }
 

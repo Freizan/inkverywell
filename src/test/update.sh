@@ -1,8 +1,10 @@
 #!/bin/sh
 # Runs inkwell-update against a fake GitHub release list with file:// assets,
 # and checks which release it picks for each version and edition, that it
-# stages only a download that matches SHA256SUMS, and that it never touches
-# the running alpine.img.
+# stages only a download that matches SHA256SUMS, that it never touches
+# the running alpine.img, and that no failed step or power cut leaves an
+# update ready that is not whole, or removes or readies alpine.img.new while
+# a loop device still holds it.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 W=$(mktemp -d)
@@ -11,12 +13,61 @@ U=$W/us/linux
 mkdir -p "$W/bin" "$W/etc" "$W/dl" "$U"
 sed -e "s|/mnt/us|$W/us|g" -e "/^current()/s|/etc/own|$W/etc|" -e "/^edition()/s|/etc/own|$W/etc|" \
     -e "s|^RELEASES=.*|RELEASES=file://$W/releases.json|" \
-    -e "s|^OLD=.*|OLD=$W/old|" -e "s|^NEW=.*|NEW=$W/new|" \
+    -e "s|^OLD=.*|OLD=$W/old|" -e "s|^NEW=.*|NEW=$W/new|" -e "s|/sys/block|$W/sys/block|" \
     "$ROOT/src/rootfs/usr/local/bin/inkwell-update" > "$W/inkwell-update"
 printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 9 9 ${FREE_KB:-9999999} 1%% /"\n' > "$W/bin/df"
-# The Kindle's mount: $W/new already holds the opened update.
-printf '#!/bin/sh\n[ -z "${MOUNT_FAILS:-}" ]\n' > "$W/bin/kindle"
-chmod +x "$W/bin/df" "$W/bin/kindle"
+# The Kindle's mount and its one loop device: $W/new already holds the
+# opened update. MOUNT_FAILS fails the mount, MOUNT_LEAKS fails it with the
+# loop left attached, UMOUNT_FAILS fails the umount, and UMOUNT_LEAKS
+# reports success with the loop still attached.
+LOOP=$W/sys/block/loop0/loop
+cat > "$W/bin/kindle" <<EOF
+#!/bin/sh
+case "\$1" in
+mount) [ -z "\${MOUNT_FAILS:-}" ] || exit 1
+    mkdir -p "$LOOP" && echo "\$6" > "$LOOP/backing_file"
+    [ -z "\${MOUNT_LEAKS:-}" ] ;;
+umount) [ -z "\${UMOUNT_FAILS:-}" ] || exit 1
+    [ -n "\${UMOUNT_LEAKS:-}" ] || rm -rf "$W/sys/block/loop0" ;;
+esac
+EOF
+# mv, cp, rm, unzip and mkdir go through a fault stub. FAIL_ON holds
+# patterns, split by ";", for calls that fail ("mv -f */boot.sh *"). CUT_AT=n
+# cuts the power just before the nth call: the process in $W/victim dies on
+# the spot. Moving or removing alpine.img.new, or marking it ready, while the
+# loop holds it is written to $W/violations.
+cat > "$W/bin/fault" <<EOF
+#!/bin/sh
+name=\${0##*/}
+call="\$name \$*"
+if [ -n "\${CUT_AT:-}" ]; then
+    n=\$((\$(cat "$W/count" 2>/dev/null || echo 0) + 1))
+    echo "\$n" > "$W/count"
+    [ "\$n" -eq "\$CUT_AT" ] && { kill -9 "\$(cat "$W/victim")"; exit 1; }
+fi
+if [ -f "$LOOP/backing_file" ]; then
+    case "\$call" in
+    rm*alpine.img.new | rm*alpine.img.new\ * | mv*alpine.img.new | mv*alpine.img.new\ * | mv*UPDATE_READY)
+        echo "\$call" >> "$W/violations" ;;
+    esac
+fi
+set -f
+IFS=';'
+for p in \${FAIL_ON:-}; do
+    case "\$call" in \$p)
+        # A cp that fails, as on a full drive, may leave part of its copy.
+        if [ "\$name" = cp ]; then
+            for a; do src=\${dst-}; dst=\$a; done
+            [ -f "\$src" ] && head -c 10 "\$src" > "\$dst"
+        fi
+        exit 1 ;;
+    esac
+done
+PATH=\$REAL_PATH exec "\$name" "\$@"
+EOF
+for c in mv cp rm unzip mkdir; do cp "$W/bin/fault" "$W/bin/$c"; done
+chmod +x "$W/bin/df" "$W/bin/kindle" "$W"/bin/*
+REAL_PATH=$PATH; export REAL_PATH
 
 # This system, as its owner left it, with Doom removed: an app list in their order with Verso
 # and a program of their own added, an entry that runs a release program, a release that shipped Minecraft, an
@@ -30,6 +81,7 @@ Minecraft|cube|/usr/local/games/rd-kindle
 Books|book|/usr/local/bin/books
 Big Books|book|/usr/local/bin/books --big
 Mine|gear|/usr/local/bin/mine --big
+Clock|calendar|/usr/local/bin/clock
 EOF
 cat > "$W/old/etc/own/apps.release" <<'EOF'
 # Label|icon|command
@@ -42,7 +94,8 @@ EOF
 echo "Dung's Kindle" > "$W/old/etc/own/name"
 echo hostkey > "$W/old/etc/dropbear/dropbear_ed25519_host_key"
 echo "my notes" > "$W/old/root/notes.txt"
-echo "my program" > "$W/old/usr/local/bin/mine"
+echo "my own program" > "$W/old/usr/local/bin/mine"
+echo "my clock" > "$W/old/usr/local/bin/clock"
 echo "old books" > "$W/old/usr/local/bin/books"
 echo data > "$W/old/opt/mine/data"
 # The next version as released: Books is now Library, Minecraft is gone,
@@ -140,12 +193,13 @@ sh "$W/inkwell-update" download > "$W/out" 2>&1 || fail "download: $(cat "$W/out
 # The owner's settings and apps went with it, and the release's own files
 # and apps are the new version's.
 carried() { # when, name
-    printf '# Label|icon|command, as released\nNotes|page|/usr/local/bin/notes\nVerso|book|sh /mnt/us/verso/verso.sh inkwell\nLibrary|book|/usr/local/bin/books\nBig Books|book|/usr/local/bin/books --big\nMine|gear|/usr/local/bin/mine --big\nMaps|globe|/usr/local/bin/maps\n' > "$W/apps.want"
+    printf '# Label|icon|command, as released\nNotes|page|/usr/local/bin/notes\nVerso|book|sh /mnt/us/verso/verso.sh inkwell\nLibrary|book|/usr/local/bin/books\nBig Books|book|/usr/local/bin/books --big\nMine|gear|/usr/local/bin/mine --big\nClock|calendar|/usr/local/bin/clock\nMaps|globe|/usr/local/bin/maps\n' > "$W/apps.want"
     cmp -s "$W/new/etc/own/apps" "$W/apps.want" || fail "$1: the apps are $(cat "$W/new/etc/own/apps")"
     [ "$(cat "$W/new/etc/own/name")" = "$2" ] || fail "$1: the name was not kept"
     [ "$(cat "$W/new/etc/dropbear/dropbear_ed25519_host_key")" = hostkey ] || fail "$1: the SSH host key was not kept"
     [ "$(cat "$W/new/root/notes.txt")" = "my notes" ] || fail "$1: /root was not kept"
-    [ "$(cat "$W/new/usr/local/bin/mine")" = "my program" ] || fail "$1: the owner's app was not kept"
+    [ "$(cat "$W/new/usr/local/bin/mine")" = "my own program" ] || fail "$1: the owner's app was not kept"
+    [ "$(cat "$W/new/usr/local/bin/clock")" = "my clock" ] || fail "$1: the owner's second app was not kept"
     [ "$(cat "$W/new/opt/mine/data")" = data ] || fail "$1: the owner's keep path was not kept"
     [ "$(cat "$W/new/usr/local/bin/books")" = "new books" ] || fail "$1: a release program was replaced"
     [ "$(grep -c '^/opt/mine$' "$W/new/etc/own/keep")" = 1 ] || fail "$1: the owner's keep path is not on the new list once"
@@ -210,5 +264,108 @@ echo older > "$U/alpine.img.old"
 sh "$W/inkwell-update" rollback > /dev/null
 [ -f "$U/ROLLBACK" ] || fail "rollback was not requested"
 [ "$(cat "$U/alpine.img")" = running ] || fail "rollback changed the running image"
+
+# ---- failures and power cuts ------------------------------------------------
+
+# Runs inkwell-update as the process in $W/victim, with the faults in FAIL
+# and CUT and the loop fault named in LEAK, such as UMOUNT_FAILS.
+upd() {
+    rm -f "$W/count" "$W/victim"
+    env ${LEAK:+"$LEAK=1"} FAIL_ON="${FAIL-}" CUT_AT="${CUT-}" sh -c 'echo $$ > "$1"; shift; exec sh "$@"' _ "$W/victim" "$W/inkwell-update" "$@" > "$W/out" 2>&1
+}
+loop_open() { [ -f "$LOOP/backing_file" ]; }
+reboot() { rm -rf "$W/sys/block"; }
+clean() { # why: nothing was done while the loop held the image
+    [ ! -s "$W/violations" ] || fail "$1: $(cat "$W/violations")"
+}
+# A staged update must be whole: the release's image and boot.sh, carried.
+whole() { # why
+    [ "$(cat "$U/alpine.img.new")" = "image 1.10.0" ] || fail "$1: alpine.img.new is not whole"
+    [ "$(cat "$U/boot.sh.new")" = "$BOOT" ] || fail "$1: boot.sh.new is not whole"
+    carried "$1" "$(cat "$W/old/etc/own/name")"
+}
+reset() { reboot; rm -f "$W/violations"; sh "$W/inkwell-update" cancel > /dev/null; new_image; }
+retry_ok() { # why: once the fault is gone, an update stages as normal
+    reboot; new_image
+    upd download || fail "$1, then again: $(cat "$W/out")"
+    whole "$1, then again"
+    clean "$1, then again"
+}
+make_zip 1.10.0 "$BOOT"; sums 1.10.0
+
+# The image cannot be closed after the copy, or closes in name only: the
+# update is not marked ready and its file stays, and nothing replaces or
+# removes it until a restart has let go of the loop.
+for leak in UMOUNT_FAILS UMOUNT_LEAKS MOUNT_LEAKS; do
+    reset
+    LEAK=$leak
+    if upd download; then fail "$leak: download succeeded"; fi
+    LEAK=
+    loop_open || fail "$leak: the stub did not leave the loop open"
+    [ ! -e "$U/UPDATE_READY" ] || fail "$leak: marked ready while open"
+    [ -f "$U/alpine.img.new" ] || fail "$leak: removed while open"
+    for cmd in download cancel; do
+        echo 1.10.0 > "$U/UPDATE_READY"
+        if upd "$cmd"; then fail "$leak: $cmd replaced or removed the open image"; fi
+        [ ! -e "$U/UPDATE_READY" ] || fail "$leak: a refused $cmd left it ready"
+    done
+    echo 1.10.0 > "$U/UPDATE_READY"
+    if upd carry; then fail "$leak: carry at shutdown used the open image"; fi
+    [ ! -e "$U/UPDATE_READY" ] || fail "$leak: carry at shutdown left it ready"
+    [ -f "$U/alpine.img.new" ] || fail "$leak: carry at shutdown removed it"
+    clean "$leak"
+    retry_ok "$leak"
+done
+
+# Each other step fails: nothing is marked ready, nothing stays open, and the
+# running image is untouched.
+for f in "rm -f */UPDATE_READY */alpine.img.new *" "unzip -p * linux/boot.sh" "unzip -p * linux/alpine.img" \
+    "mv -f */alpine.img.new.part */alpine.img.new" "mkdir -p */new" "rm -rf */new/root" "mkdir -p */new/opt" \
+    "cp -a */old/root */new/root" "mv -f */keep.new */keep" "cp -a */old/usr/local/bin/mine *" \
+    "unzip -o -q *" "mv -f */update/boot.sh */boot.sh.new" "mv -f */UPDATE_READY.part */UPDATE_READY"; do
+    reset
+    FAIL=$f
+    if upd download; then fail "$f fails: download succeeded"; fi
+    FAIL=
+    [ ! -e "$U/UPDATE_READY" ] || fail "$f fails: marked ready"
+    loop_open && fail "$f fails: left the image open"
+    [ "$(cat "$U/alpine.img")" = running ] || fail "$f fails: the running image changed"
+    clean "$f fails"
+    retry_ok "$f fails"
+done
+
+# The copy at shutdown fails: the update is dropped, never left ready.
+for f in "mount" "cp -a */old/root */new/root" "mv -f */UPDATE_READY.part */UPDATE_READY"; do
+    reset; upd download || fail "download: $(cat "$W/out")"
+    if [ "$f" = mount ]; then LEAK=MOUNT_FAILS; else FAIL=$f; fi
+    if upd carry; then fail "carry, $f fails: succeeded"; fi
+    LEAK= FAIL=
+    [ ! -e "$U/UPDATE_READY" ] || fail "carry, $f fails: left it ready"
+    loop_open && fail "carry, $f fails: left the image open"
+    clean "carry, $f fails"
+done
+
+# The power goes before each step of a download, then of the copy at
+# shutdown. After the restart an update is either ready and whole or not
+# ready, and a new download stages it.
+for cmd in download carry; do
+    n=1
+    while :; do
+        reset
+        [ "$cmd" = download ] || upd download || fail "download: $(cat "$W/out")"
+        CUT=$n
+        { upd "$cmd" || :; } 2>/dev/null
+        CUT=
+        calls=$(cat "$W/count" 2>/dev/null || echo 0)
+        reboot
+        clean "$cmd cut at $n"
+        [ ! -e "$U/UPDATE_READY" ] || whole "$cmd cut at $n"
+        [ "$calls" -ge "$n" ] || break
+        retry_ok "$cmd cut at $n"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 10 ] || fail "$cmd: only $n steps were cut"
+    echo "update: $cmd survived $((n - 1)) power cuts"
+done
 
 echo "update: ok"
