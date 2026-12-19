@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <time.h>
+#include "llm_proto.h"
 
 #define MODELS "/mnt/us/linux/models/"
 #define CONF "/mnt/us/linux/quill.model"
@@ -18,6 +19,7 @@ static int nmsgs;
 static int smart, ready, busy;
 static int llm_in = -1, llm_out = -1;
 static pid_t llm_pid;
+static int llm_dead, model_dead;
 
 /* ---- the model process ------------------------------------------------------------ */
 
@@ -43,6 +45,7 @@ static void llm_start(void) {
     llm_out = from[0];
     fcntl(llm_out, F_SETFL, O_NONBLOCK);
     ready = busy = 0;
+    llm_dead = model_dead = 0;
 }
 
 static void llm_stop(void) {
@@ -58,18 +61,17 @@ static int llen;
 /* One complete line from the model, unescaped. Returns 0 if none is waiting. */
 static int llm_line(char *out, int n) {
     char *nl = memchr(lbuf, '\n', llen);
-    if (!nl) {
+    while (!nl && !llm_dead) {
         int r = read(llm_out, lbuf + llen, sizeof lbuf - 1 - llen);
         if (r > 0) llen += r;
+        else if (r == 0) llm_dead = 1;
+        else if (errno != EAGAIN && errno != EINTR) llm_dead = 1;
         nl = memchr(lbuf, '\n', llen);
-        if (!nl) return 0;
+        if (!nl && r <= 0 && !llm_dead) return 0;
     }
-    int len = nl - lbuf, o = 0;
-    for (int i = 0; i < len && o < n - 1; i++) {
-        if (lbuf[i] == '\\' && i + 1 < len) { i++; out[o++] = lbuf[i] == 'n' ? '\n' : lbuf[i]; }
-        else out[o++] = lbuf[i];
-    }
-    out[o] = 0;
+    if (!nl) return llm_dead ? -1 : 0;
+    int len = (int)(nl - lbuf);
+    if (llm_unescape(lbuf, (size_t)len, out, (size_t)n)) out[0] = 0;
     memmove(lbuf, nl + 1, llen - len - 1);
     llen -= len + 1;
     return 1;
@@ -170,8 +172,11 @@ static void draw_field(const char *buf) {
     const char *p = buf;
     while (*p && text_width(&f_ui, 38, p) > w - 90) { p++; while ((*p & 0xC0) == 0x80) p++; }
     snprintf(fit, sizeof fit, "%s", p);
-    if (!buf[0] && !busy) text(&f_ui, 38, x + 54, FIELD_Y2 + 28, ready ? "Message Quill" : "Quill is waking up...", 0x80);
-    else if (busy && !buf[0]) text(&f_ui, 38, x + 54, FIELD_Y2 + 28, "Quill is writing...", 0x80);
+    if (!buf[0] && !busy) {
+        const char *hint = model_dead ? "The model stopped."
+                         : ready ? "Message Quill" : "Quill is waking up...";
+        text(&f_ui, 38, x + 54, FIELD_Y2 + 28, hint, 0x80);
+    } else if (busy && !buf[0]) text(&f_ui, 38, x + 54, FIELD_Y2 + 28, "Quill is writing...", 0x80);
     int end = buf[0] ? text(&f_ui, 38, x + 40, FIELD_Y2 + 28, fit, BLACK) : x + 40;
     if (!busy) fill(end + 3, FIELD_Y2 + 24, 4, 52, BLACK);
 }
@@ -223,17 +228,21 @@ int main(int argc, char **argv) {
             if (got > 0 && (p[0].revents || p[1].revents || p[3].revents)) input_read();
             if (got == 0) idle_check();
         }
-        while (llm_out >= 0 && llm_line(lnbuf, sizeof lnbuf)) {
-            if (!strncmp(lnbuf, "READY", 5)) {
+        while (llm_out >= 0) {
+            int lr = llm_line(lnbuf, sizeof lnbuf);
+            if (lr <= 0) break;
+            const char *payload = "";
+            int kind = llm_reply_kind(lnbuf, &payload);
+            if (kind == LLM_LINE_READY) {
                 ready = 1;
                 if (!input[0]) { draw_field(input); refresh(0, FIELD_Y2 - 8, W, FIELD_H2 + 16, WF_GL16, 0, 0); }
-            } else if (!strncmp(lnbuf, "T ", 2) && busy) {
+            } else if (kind == LLM_LINE_TOKEN && busy) {
                 idle_touch(); /* writing an answer counts as activity */
-                append_last(lnbuf + 2);
+                append_last(payload);
                 draw_chat();
                 refresh(0, TOP, W, CHAT_B - TOP, WF_DU, 0, 0);
                 chat_dirty = 1;
-            } else if (!strncmp(lnbuf, "END", 3)) {
+            } else if (kind == LLM_LINE_END) {
                 if (busy) {
                     busy = 0;
                     if (nmsgs && !msgs[nmsgs - 1].text[0]) append_last("(no answer)");
@@ -243,13 +252,30 @@ int main(int argc, char **argv) {
                     refresh(0, 0, W, FIELD_Y2 + FIELD_H2 + 8, WF_GL16, 0, 0);
                     chat_dirty = 0;
                 }
-            } else if (!strncmp(lnbuf, "ERR", 3)) {
+            } else if (kind == LLM_LINE_ERROR) {
                 add_msg(0, "Something went wrong with the model.");
                 busy = 0;
                 draw_header();
                 draw_chat();
                 refresh(0, 0, W, CHAT_B, WF_GL16, 0, 0);
             }
+        }
+        if (llm_dead && llm_out >= 0) {
+            llm_dead = 0;
+            model_dead = 1;
+            ready = 0;
+            llm_stop();
+            if (busy) {
+                busy = 0;
+                if (nmsgs && !msgs[nmsgs - 1].text[0]) append_last("(model stopped)");
+            } else if (!nmsgs) {
+                add_msg(0, "The model stopped. Close and reopen Quill.");
+            }
+            draw_header();
+            draw_chat();
+            draw_field(input);
+            refresh(0, 0, W, FIELD_Y2 + FIELD_H2 + 8, WF_GL16, 0, 0);
+            chat_dirty = 0;
         }
         event e = input_wait(0);
         if (e.type == EV_NONE) {
@@ -273,7 +299,8 @@ int main(int argc, char **argv) {
             press_forget();
             for (int i = 0; i < nmsgs; i++) free(msgs[i].text);
             nmsgs = 0;
-            if (ready) dprintf(llm_in, "R\n");
+            if (model_dead) { llen = 0; llm_start(); }
+            else if (ready) dprintf(llm_in, "R\n");
             draw_chat();
             draw_header();
             refresh(0, 0, W, CHAT_B, WF_GC16, 0, 0);

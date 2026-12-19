@@ -18,6 +18,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "llm_proto.h"
+#include "run_cmd.h"
+
 #define MODELS "/mnt/us/linux/models/"
 #define PROMPT "/usr/local/share/quill/code.txt"
 
@@ -86,12 +89,8 @@ static int llm_line(char *out, int n) {
     for (;;) {
         char *nl = memchr(rbuf, '\n', rlen);
         if (nl) {
-            int len = nl - rbuf, o = 0;
-            for (int i = 0; i < len && o < n - 1; i++) {
-                if (rbuf[i] == '\\' && i + 1 < len) { i++; out[o++] = rbuf[i] == 'n' ? '\n' : rbuf[i]; }
-                else out[o++] = rbuf[i];
-            }
-            out[o] = 0;
+            int len = (int)(nl - rbuf);
+            if (llm_unescape(rbuf, (size_t)len, out, (size_t)n)) out[0] = 0;
             memmove(rbuf, nl + 1, rlen - len - 1);
             rlen -= len + 1;
             return 1;
@@ -107,13 +106,22 @@ static int llm_line(char *out, int n) {
 }
 
 static void send_text(const char *s) {
-    char b[2];
-    if (write(to_llm, "U ", 2) < 0) return;
-    for (; *s; s++) {
-        if (*s == '\n') { if (write(to_llm, "\\n", 2) < 0) return; }
-        else if (*s == '\\') { if (write(to_llm, "\\\\", 2) < 0) return; }
-        else { b[0] = *s; if (write(to_llm, b, 1) < 0) return; }
+    size_t n = strlen(s);
+    char *esc = malloc(n * 2 + 1);
+    if (!esc) return;
+    size_t elen = llm_escape(s, n, esc, n * 2 + 1);
+    if (write(to_llm, "U ", 2) < 0) { free(esc); return; }
+    size_t off = 0;
+    while (off < elen) {
+        ssize_t w = write(to_llm, esc + off, elen - off);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            free(esc);
+            return;
+        }
+        off += (size_t)w;
     }
+    free(esc);
     if (write(to_llm, "\n", 1) < 0) return;
 }
 
@@ -131,14 +139,16 @@ static int ask(const char *msg) {
     printf("\033[1mquill>\033[0m ");
     fflush(stdout);
     while (llm_line(line, sizeof line)) {
-        if (!strncmp(line, "T ", 2)) {
-            fputs(line + 2, stdout);
+        const char *payload = "";
+        int kind = llm_reply_kind(line, &payload);
+        if (kind == LLM_LINE_TOKEN) {
+            fputs(payload, stdout);
             fflush(stdout);
-            int l = strlen(line + 2);
-            if (alen + l < (int)sizeof answer - 1) { memcpy(answer + alen, line + 2, l); alen += l; answer[alen] = 0; }
-        } else if (!strncmp(line, "ERR", 3)) {
-            printf("[%s]", line + 4);
-        } else if (!strncmp(line, "END", 3)) {
+            int l = (int)strlen(payload);
+            if (alen + l < (int)sizeof answer - 1) { memcpy(answer + alen, payload, (size_t)l); alen += l; answer[alen] = 0; }
+        } else if (kind == LLM_LINE_ERROR) {
+            printf("[%s]", payload);
+        } else if (kind == LLM_LINE_END) {
             printf("\n");
             return 0;
         }
@@ -152,62 +162,65 @@ static char code[32768], lang[32];
 /* The last fenced block in the answer, even if the answer ran out before
  * the closing fence. Returns 0 if there is none. */
 static int last_code(void) {
-    const char *p = answer, *best = 0;
-    code[0] = lang[0] = 0;
-    while ((p = strstr(p, "```"))) {
-        const char *body = strchr(p, '\n');
-        if (!body) break;
-        const char *end = strstr(body + 1, "```");
-        best = p;
-        p = end ? end + 3 : body + strlen(body);
-    }
-    if (!best) return 0;
-    int k = 0;
-    for (const char *q = best + 3; *q && *q != '\n' && k < 31; q++) lang[k++] = (char)tolower((unsigned char)*q);
-    lang[k] = 0;
-    const char *body = strchr(best, '\n') + 1, *end = strstr(body, "```");
-    int len = end ? (int)(end - body) : (int)strlen(body);
-    snprintf(code, sizeof code, "%.*s", len, body);
-    return 1;
+    return llm_last_code(answer, code, sizeof code, lang, sizeof lang);
 }
 
 static int is_python(void) {
-    if (strstr(lang, "py")) return 1;
-    if (strstr(lang, "sh") || strstr(lang, "bash")) return 0;
-    return strstr(code, "print(") || strstr(code, "def ") || strstr(code, "import ");
+    return llm_is_python(lang, code);
 }
 
 static char last_out[8192];
 static int last_status;
 
+static int yes_flag;
+static int ask_before_run;
+
+static int confirm_run(void) {
+    if (yes_flag || !ask_before_run) return 1;
+    printf("Run code that may act on the file attached with /read? [y/N] ");
+    fflush(stdout);
+    char ans[16];
+    if (!fgets(ans, sizeof ans, stdin)) return 0;
+    if (ans[0] != 'y' && ans[0] != 'Y') return 0;
+    ask_before_run = 0;
+    return 1;
+}
+
 static void run_code(void) {
     if (!last_code()) { printf("There is no code in the last answer.\n"); return; }
-    const char *path = is_python() ? "/tmp/quill-run.py" : "/tmp/quill-run.sh";
+    if (!confirm_run()) { printf("Not run.\n"); return; }
+    int py = is_python();
+    const char *path = py ? "/tmp/quill-run.py" : "/tmp/quill-run.sh";
     FILE *f = fopen(path, "w");
     if (!f) { perror(path); return; }
     fputs(code, f);
     fclose(f);
-    char cmd[256];
-    snprintf(cmd, sizeof cmd, "%s %s 2>&1", is_python() ? "python3" : "sh", path);
-    printf("\033[1m-- running with %s --\033[0m\n", is_python() ? "python3" : "sh");
+    const char *interp = py ? "python3" : "sh";
+    char *const argv[] = {(char *)interp, (char *)path, NULL};
+    int secs = QUILL_RUN_DEFAULT_TIMEOUT;
+    const char *env = getenv("QUILL_RUN_TIMEOUT");
+    if (env && atoi(env) > 0) secs = atoi(env);
+    printf("\033[1m-- running %s: %s %s --\033[0m\n", py ? "python" : "sh", interp, path);
     fflush(stdout);
-    FILE *p = popen(cmd, "r");
-    int k = 0;
-    char buf[512];
-    while (p && fgets(buf, sizeof buf, p)) {
-        fputs(buf, stdout);
-        fflush(stdout);
-        int l = strlen(buf);
-        if (k + l < (int)sizeof last_out - 1) { memcpy(last_out + k, buf, l); k += l; }
-        else { /* keep the end, where errors are */
-            memmove(last_out, last_out + l, k - l);
-            memcpy(last_out + k - l, buf, l);
-        }
+    last_out[0] = 0;
+    interrupted = 0;
+    run_result rr;
+    if (run_program(argv, secs * 1000, &interrupted, STDOUT_FILENO, last_out, sizeof last_out, &rr)) {
+        perror("run");
+        last_status = 1;
+        return;
     }
-    last_out[k] = 0;
-    int st = p ? pclose(p) : -1;
-    last_status = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
-    printf("\033[1m-- exit %d --\033[0m%s\n", last_status, last_status ? "  (/fix asks Quill to fix it)" : "");
+    interrupted = 0;
+    if (rr.timed_out) {
+        printf("\n\033[1m-- timed out after %d seconds --\033[0m\n", secs);
+        last_status = 124;
+    } else if (rr.interrupted) {
+        printf("\n\033[1m-- interrupted --\033[0m\n");
+        last_status = 130;
+    } else {
+        last_status = rr.exit_code;
+        printf("\033[1m-- exit %d --\033[0m%s\n", last_status, last_status ? "  (/fix asks Quill to fix it)" : "");
+    }
 }
 
 static void save_code(const char *name) {
@@ -231,6 +244,7 @@ static void read_file(const char *name) {
     body[n] = 0;
     fclose(f);
     snprintf(attached, sizeof attached, "Here is my file %s:\n```\n%s\n```\n", name, body);
+    ask_before_run = 1;
     printf("Quill will see %s (%d bytes) with your next message.\n", name, (int)n);
 }
 
@@ -241,20 +255,35 @@ static void help(void) {
            "  /save FILE    save the last code block\n"
            "  /read FILE    show Quill a file with your next message\n"
            "  /new          forget this conversation\n"
-           "  /quit         leave (Ctrl-D works too). Ctrl-C stops an answer.\n");
+           "  /quit         leave (Ctrl-D works too). Ctrl-C stops an answer.\n"
+           "  quill --run [--yes] \"question\"  answer once and run the code; --yes skips /read confirmation.\n"
+           "  QUILL_RUN_TIMEOUT=seconds changes the 30 s run limit.\n");
 }
 
 int main(int argc, char **argv) {
-    int run_after = argc > 1 && !strcmp(argv[1], "--run");
-    if (run_after) { argv++; argc--; }
+    int run_after = 0;
+    while (argc > 1) {
+        if (!strcmp(argv[1], "--run")) { run_after = 1; argv++; argc--; }
+        else if (!strcmp(argv[1], "--yes")) { yes_flag = 1; argv++; argc--; }
+        else break;
+    }
     signal(SIGINT, on_int);
     signal(SIGPIPE, SIG_IGN);
     if (start()) return 1;
     char line[4096];
     if (argc < 2) printf("Waking up %s. The first start takes a little longer.\n", MODEL_LIST[model].name);
     fflush(stdout);
-    while (llm_line(line, sizeof line) && strncmp(line, "READY", 5))
-        if (!strncmp(line, "ERR", 3)) { fprintf(stderr, "%s\n", line + 4); return 1; }
+    int ready = 0;
+    while (llm_line(line, sizeof line)) {
+        const char *payload = "";
+        int kind = llm_reply_kind(line, &payload);
+        if (kind == LLM_LINE_READY) { ready = 1; break; }
+        if (kind == LLM_LINE_ERROR) { fprintf(stderr, "%s\n", payload); return 1; }
+    }
+    if (!ready) {
+        fprintf(stderr, "The model stopped before it was ready.\n");
+        return 1;
+    }
     if (argc >= 2) {
         char q[4096] = "";
         for (int i = 1; i < argc; i++) { strncat(q, argv[i], sizeof q - strlen(q) - 2); strcat(q, " "); }
@@ -281,7 +310,7 @@ int main(int argc, char **argv) {
             if (!strcmp(c, "/model")) { printf("%s\n", MODEL_LIST[model].name); continue; }
             if (!strcmp(c, "/new")) {
                 if (write(to_llm, "R\n", 2) < 0) break;
-                while (llm_line(line, sizeof line) && strncmp(line, "END", 3)) {}
+                while (llm_line(line, sizeof line) && llm_reply_kind(line, NULL) != LLM_LINE_END) {}
                 attached[0] = 0;
                 printf("A new conversation.\n");
                 continue;
