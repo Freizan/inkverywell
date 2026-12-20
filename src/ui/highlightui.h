@@ -24,7 +24,7 @@ static void notes_save(void) {
     char p[600];
     mkdir(STATE_DIR, 0755);
     state_path(bk.path, ".notes", p, sizeof p);
-    if (hl_save(p, bk.title, bk.author)) toast("The highlights could not be saved.");
+    if (hl_save(p, bk.title, bk.author)) toast(tr("The highlights could not be saved.", "Les surlignages n'ont pas pu \xC3\xAAtre enregistr\xC3\xA9s."));
 }
 
 static int in_sel(selection s, int k) { return k >= s.first && k <= s.last; }
@@ -89,13 +89,13 @@ static void paint_highlights(void) {
 
 /* Asks for a note, starting from note. 1 when one was typed. */
 static int ask_note(char *note) {
-    return text_entry("Note", "Type a note for this passage.", note, HL_NOTE, 0);
+    return text_entry(tr("Note", "Note"), tr("Type a note for this passage.", "Tapez une note pour ce passage."), note, HL_NOTE, 0);
 }
 
 /* The selection s, whose text is text, is on the page: a bar over the
  * other half offers Highlight, Note and Look up. A tap beside it cancels. */
 static void passage_menu(selection s, const char *text) {
-    static const char *const labels[] = {"Highlight", "Note", "Look up"};
+    const char *labels[3] = {tr("Highlight", "Surligner"), tr("Note", "Note"), tr("Look up", "Rechercher")};
     int at_top = words.w[s.last].r.y > VIEW_H / 2, h = 150, x = 24, w = W - 48, y = at_top ? 24 : VIEW_H - h - 24;
     int bw = (w - 4 * 30) / 3, chosen = -1;
     rect b[3];
@@ -120,7 +120,7 @@ static void passage_menu(selection s, const char *text) {
     double pos = page_pos(bk.page, bk.pages, s.first, words.n);
     if (chosen == 2) { look_up(text, at_top, 0); return; }
     if (chosen == 0 || (chosen == 1 && ask_note(note) && note[0])) {
-        if (hl_add(pos, text, note) < 0) toast("This book has as many highlights as it can keep.");
+        if (hl_add(pos, text, note) < 0) toast(tr("This book has as many highlights as it can keep.", "Ce livre a atteint le maximum de surlignages."));
         else notes_save();
     }
     draw_page();
@@ -145,7 +145,7 @@ static int highlight_screen(int i) {
     const int bw = (W - 2 * MARGIN - 40) / 3;
     const rect go_b = {MARGIN, H - 130, bw, 96}, note_b = {MARGIN + bw + 20, H - 130, bw, 96}, del_b = {W - MARGIN - bw, H - 130, bw, 96};
     for (int sure = 0;;) {
-        header("Highlight");
+        header(tr("Highlight", "Surlignage"));
         wrap_y = LIST_Y + 20;
         text_wrap(&f_serif, 36, hls[i].text, W - 2 * MARGIN, wrap_line, &f_serif);
         if (hls[i].note[0]) {
@@ -154,9 +154,9 @@ static int highlight_screen(int i) {
             wrap_y += 30;
             text_wrap(&f_ui, 36, hls[i].note, W - 2 * MARGIN, wrap_line, &f_ui);
         }
-        pill(go_b, "Go to", 0);
-        pill(note_b, hls[i].note[0] ? "Edit note" : "Add note", 0);
-        pill(del_b, sure ? "Delete it?" : "Delete", sure);
+        pill(go_b, tr("Go to", "Aller"), 0);
+        pill(note_b, hls[i].note[0] ? tr("Edit note", "Modifier la note") : tr("Add note", "Ajouter une note"), 0);
+        pill(del_b, sure ? tr("Delete it?", "Supprimer ?") : tr("Delete", "Supprimer"), sure);
         flip();
         for (int redraw = 0; !redraw;) {
             event e = input_wait(-1);
@@ -184,7 +184,7 @@ static int highlight_screen(int i) {
  * reflows, the nearest page around it where its words are. */
 static int highlight_page(int i) {
     int est = (int)(hls[i].pos * bk.pages), at = est, reach = (int)hl_reach(bk.pages);
-    if (bk.reflow) toast("Finding the highlight...");
+    if (bk.reflow) toast(tr("Finding the highlight...", "Recherche du surlignage..."));
     for (int d = 0, found = 0; bk.reflow && d <= 2 * reach && !found; d++) {
         selection s;
         int page = est + (d % 2 ? (d + 1) / 2 : -d / 2); /* est, est + 1, est - 1, est + 2, ... */
@@ -203,16 +203,21 @@ static int show_highlights(void) {
     static item it[HL_MAX + 1];
     for (;;) {
         int n = 0;
-        if (nhls) it[n++] = (item){"Export to Inkwell Clippings.txt", "", -1, 0};
+        if (nhls) {
+            memset(&it[n], 0, sizeof it[n]);
+            snprintf(it[n].label, sizeof it[n].label, "%s", tr("Export to Inkwell Clippings.txt", "Exporter vers Inkwell Clippings.txt"));
+            it[n].value = -1;
+            n++;
+        }
         for (int i = 0; i < nhls; i++, n++) {
             it[n] = (item){"", "", i, 1};
             snprintf(it[n].label, sizeof it[n].label, "%s", hls[i].text);
-            snprintf(it[n].sub, sizeof it[n].sub, "%spage %d", hls[i].note[0] ? "note  " : "", (int)(hls[i].pos * bk.pages) + 1);
+            snprintf(it[n].sub, sizeof it[n].sub, "%s%s %d", hls[i].note[0] ? tr("note  ", "note  ") : "", tr("page", "page"), (int)(hls[i].pos * bk.pages) + 1);
         }
-        int k = pick("Highlights", it, n, "No highlights yet. Hold a word, drag over a passage and lift.", -1);
+        int k = pick(tr("Highlights", "Surlignages"), it, n, tr("No highlights yet. Hold a word, drag over a passage and lift.", "Aucun surlignage. Maintenez un mot, glissez sur un passage et rel\xC3\xA2" "chez."), -1);
         if (k < 0) return -1;
         if (it[k].value < 0) {
-            toast(clippings_export(STATE_DIR, CLIPPINGS) ? "The export failed." : "Saved as Inkwell Clippings.txt in documents.");
+            toast(clippings_export(STATE_DIR, CLIPPINGS) ? tr("The export failed.", "L'export a \xC3\xA9" "chou\xC3\xA9.") : tr("Saved as Inkwell Clippings.txt in documents.", "Enregistr\xC3\xA9 dans documents/Inkwell Clippings.txt."));
             sleep(2);
         } else if (highlight_screen(it[k].value)) {
             return highlight_page(it[k].value);

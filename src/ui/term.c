@@ -338,9 +338,9 @@ static void draw_top(void) {
     ring(ccx, ccy, 30, 3, BLACK);
     line(ccx + 7, ccy - 13, ccx - 7, ccy, 5, BLACK);
     line(ccx - 7, ccy, ccx + 7, ccy + 13, 5, BLACK);
-    text(&f_serif_bold, 60, 120, 18, "Terminal", BLACK);
+    text(&f_ui_bold, 58, 120, 28, "Terminal", BLACK);
     kb_btn = (rect){W - MARGIN - 230, 22, 230, 66};
-    pill(kb_btn, show_kb ? "Hide keys" : "Keys", 0);
+    pill(kb_btn, show_kb ? tr("Hide keys", "Masquer clavier") : tr("Keys", "Clavier"), 0);
     fill(TERM_X, TOP_H - 2, W - 2 * TERM_X, 2, BLACK);
 }
 
@@ -449,11 +449,15 @@ int main(void) {
     if (fb_open() || fonts_load()) return 1;
     input_open();
     signal(SIGPIPE, SIG_IGN);
-    kb_enter_label = "enter";
+    kb_enter_label = tr("enter", "entr\xC3\xA9" "e");
     set_geometry();
     reset_term();
-    say("\033[1mInkwell terminal\033[0m\r\n"
-        "ssh you@192.168.15.201 reaches the computer on the USB cable.\r\n\r\n");
+    if (ui_lang() == LANG_FR)
+        say("\033[1mTerminal Inkwell\033[0m\r\n"
+            "ssh vous@192.168.15.201 joint l'ordinateur reli\xC3\xA9 par le c\xC3\xA2" "ble USB.\r\n\r\n");
+    else
+        say("\033[1mInkwell terminal\033[0m\r\n"
+            "ssh you@192.168.15.201 reaches the computer on the USB cable.\r\n\r\n");
     start_shell();
     draw_all();
     flip_flash();
@@ -480,7 +484,8 @@ int main(void) {
                     master = -1;
                     waitpid(child, 0, 0);
                     exited = 1;
-                    say("\r\n[the shell has exited, press enter for a new one]\r\n");
+                    say(tr("\r\n[the shell has exited, press enter for a new one]\r\n",
+                           "\r\n[le shell s'est termin\xC3\xA9, appuyez sur entr\xC3\xA9" "e pour en relancer un]\r\n"));
                 }
             }
             /* Output often comes in bursts: wait for a quiet moment before

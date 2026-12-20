@@ -17,6 +17,7 @@ mkdir -p $R/linux/models $R/documents dist
 cp out/alpine.img src/linux/boot.sh src/linux/ownlinux.conf kindle/linux/wifi.conf.example kindle/linux/dashboard.conf.example kindle/linux/library.conf.example kindle/linux/fileserver.conf.example $R/linux/
 if [ "$TARGET" = pw4 ]; then cp kindle/linux/display.conf.example "$R/linux/"; fi
 echo UTC > $R/linux/timezone
+echo en > $R/linux/lang
 cp downloads/models/SmolLM2-135M-Instruct-Q4_0.gguf $R/linux/models/smollm2-135m-q4_0.gguf
 cp kindle/documents/Inkwell\ -\ *.sh $R/documents/
 (cd $R && zip -q -r -9 "../../../dist/Inkwell-$V.zip" linux documents)

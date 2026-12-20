@@ -382,7 +382,7 @@ static void parse_html(const char *h, int n) {
 /* Bing's results page, rebuilt as title, address and snippet for each result. */
 static void parse_bing(const char *h) {
     const char *p = h;
-    snprintf(cur_title, sizeof cur_title, "Search results");
+    snprintf(cur_title, sizeof cur_title, "%s", tr("Search results", "R\xC3\xA9sultats de recherche"));
     while ((p = strstr(p, "<li class=\"b_algo\""))) {
         const char *next = strstr(p + 10, "<li class=\"b_algo\"");
         const char *h2 = strstr(p, "<h2");
@@ -415,7 +415,7 @@ static void parse_bing(const char *h) {
         p = next ? next : p + 10;
         if (!next) break;
     }
-    if (!ntoks) push(T_WORD, B_P, 0, -1, "No results.", 11);
+    if (!ntoks) { const char *nr = tr("No results.", "Aucun r\xC3\xA9sultat."); push(T_WORD, B_P, 0, -1, nr, strlen(nr)); }
 }
 
 static void parse_plain(const char *s, int n) {
@@ -456,14 +456,18 @@ static int load_document(void) {
     } else if (!strncmp(cur_type, "text/", 5)) {
         parse_plain(h, n);
     } else {
-        const char *msg = "This is not a page Inkwell can show.";
+        const char *msg = tr("This is not a page Inkwell can show.", "Cette page ne peut pas \xC3\xAAtre affich\xC3\xA9" "e par Inkwell.");
         push(T_WORD, B_P, 0, -1, msg, strlen(msg));
     }
     free(h);
     int words = 0;
     for (int i = 0; i < ntoks && !words; i++) words = toks[i].kind == T_WORD;
     if (!words) {
-        const char *msg[] = {"Nothing to read here.", "This site sends a page that only works with JavaScript, or it blocks simple browsers like this one. LinkedIn does both."};
+        const char *msg[] = {
+            tr("Nothing to read here.", "Rien \xC3\xA0 lire ici."),
+            tr("This site sends a page that only works with JavaScript, or it blocks simple browsers like this one. LinkedIn does both.",
+               "Ce site envoie une page qui ne marche qu'avec JavaScript, ou bloque les navigateurs simples comme celui-ci. LinkedIn fait les deux."),
+        };
         push(T_BLOCK, B_H2, 0, -1, 0, 0);
         push(T_WORD, B_H2, 0, -1, msg[0], strlen(msg[0]));
         push(T_BLOCK, B_P, 0, -1, 0, 0);
@@ -602,7 +606,7 @@ static void draw_top(void) {
     rrect_fill(addr_btn.x, addr_btn.y, addr_btn.w, addr_btn.h, 46, 0xE8);
     char host[256], fit[300];
     if (cur_url[0]) url_host(cur_url, host, sizeof host);
-    else snprintf(host, sizeof host, "Search or type an address");
+    else snprintf(host, sizeof host, "%s", tr("Search or type an address", "Rechercher ou saisir une adresse"));
     text_fit(&f_ui_bold, 34, host, addr_btn.w - 60, fit, sizeof fit);
     text(&f_ui_bold, 34, addr_btn.x + 34, addr_btn.y + 24, fit, cur_url[0] ? BLACK : 0x70);
     fill(MARGIN, TOP_H - 2, W - 2 * MARGIN, 2, BLACK);
@@ -614,8 +618,8 @@ static void draw_bottom(void) {
     fill(MARGIN, y, W - 2 * MARGIN, 2, 0xA0);
     prev_btn = (rect){MARGIN, y + 18, 240, 84};
     next_btn = (rect){W - MARGIN - 240, y + 18, 240, 84};
-    if (cur_page > 0) pill(prev_btn, "< Prev", 0);
-    if (cur_page < npages - 1) pill(next_btn, "Next >", 1);
+    if (cur_page > 0) pill(prev_btn, tr("< Prev", "< Pr\xC3\xA9" "c\xC3\xA9" "dent"), 0);
+    if (cur_page < npages - 1) pill(next_btn, tr("Next >", "Suivant >"), 1);
     char buf[64], fit[300];
     snprintf(buf, sizeof buf, "%d / %d", cur_page + 1, npages);
     text_center(&f_ui_bold, 30, W / 2, y + 26, buf, BLACK);
@@ -643,17 +647,17 @@ static void draw_start(void) {
     fill(0, 0, W, H, WHITE);
     draw_top();
     icon_globe(W / 2, 330, 200);
-    text_center(&f_serif_bold, 90, W / 2, 450, "The open web", BLACK);
-    text_center(&f_serif_italic, 46, W / 2, 560, "in pages you can turn", 0x50);
+    text_center(&f_ui_bold, 76, W / 2, 448, tr("The open web", "Le web ouvert"), BLACK);
+    text_center(&f_ui, 42, W / 2, 560, tr("in pages you can turn", "en pages que l'on tourne"), 0x50);
     search_r = (rect){MARGIN, 660, W - 2 * MARGIN, 110};
     rrect_line(search_r.x + 1.5f, search_r.y + 1.5f, search_r.w - 3, search_r.h - 3, 55, 3, BLACK);
     ring(search_r.x + 60, search_r.y + 50, 18, 4, BLACK);
     line(search_r.x + 73, search_r.y + 63, search_r.x + 88, search_r.y + 78, 5, BLACK);
-    text(&f_ui, 38, search_r.x + 110, search_r.y + 32, "Search the web", 0x70);
-    text(&f_ui_bold, 30, MARGIN, 840, "BOOKMARKS", 0x60);
+    text(&f_ui, 38, search_r.x + 110, search_r.y + 32, tr("Search the web", "Rechercher sur le web"), 0x70);
+    text(&f_ui_bold, 30, MARGIN, 840, tr("BOOKMARKS", "SIGNETS"), 0x60);
     for (int i = 0; i < NBOOK; i++) {
         book_r[i] = (rect){MARGIN, 900 + i * 86, W - 2 * MARGIN, 86};
-        text(&f_serif_bold, 46, MARGIN, book_r[i].y + 14, bookmarks[i][0], BLACK);
+        text(&f_ui_bold, 42, MARGIN, book_r[i].y + 18, bookmarks[i][0], BLACK);
         char host[128];
         url_host(bookmarks[i][1], host, sizeof host);
         text_right(&f_ui, 28, W - MARGIN, book_r[i].y + 30, host, 0x70);
@@ -667,9 +671,9 @@ static void go(const char *url, int record) {
     char u[2048];
     snprintf(u, sizeof u, "%s", url);
     unwrap_bing(u, sizeof u);
-    toast("Loading...");
+    toast(tr("Loading...", "Chargement..."));
     if (fetch(u) || load_document()) {
-        toast("Couldn't load that page");
+        toast(tr("Couldn't load that page", "Impossible de charger cette page"));
         usleep(1200000);
         if (cur_url[0] && ntoks) draw_page(0); else draw_start();
         return;
@@ -685,8 +689,8 @@ static void go(const char *url, int record) {
 
 static void ask_address(void) {
     char input[512] = "";
-    kb_enter_label = "Go";
-    if (!text_entry("Go to", "Search, or type a web address", input, sizeof input, 0)) {
+    kb_enter_label = tr("Go", "Aller");
+    if (!text_entry(tr("Go to", "Aller \xC3\xA0"), tr("Search, or type a web address", "Recherchez, ou tapez une adresse web"), input, sizeof input, 0)) {
         if (cur_url[0] && ntoks) draw_page(0); else draw_start();
         return;
     }

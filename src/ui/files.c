@@ -179,26 +179,26 @@ static void draw_card_row(int row) {
     int y = ROW_Y(row);
     unsigned char ink = on ? BLACK : 0x90;
     if (row == 0) {
-        card_row(y, "Address", url[0] ? url : (on ? "waiting for Wi-Fi" : "not running"), ink);
+        card_row(y, tr("Address", "Adresse"), url[0] ? url : (on ? tr("waiting for Wi-Fi", "en attente du Wi-Fi") : tr("not running", "arr\xC3\xAAt\xC3\xA9")), ink);
     } else if (row == 1) {
-        card_row(y, "PIN", pin_required ? (pin[0] ? pin : "...") : (on ? "not required" : "off"), ink);
+        card_row(y, "PIN", pin_required ? (pin[0] ? pin : "...") : (on ? tr("not required", "non requis") : tr("off", "d\xC3\xA9sactiv\xC3\xA9")), ink);
     } else if (row == 2) {
         char cd[32];
         fmt_countdown(cd, sizeof cd);
-        card_row(y, "Auto-stop", cd, ink);
+        card_row(y, tr("Auto-stop", "Arr\xC3\xAAt auto"), cd, ink);
     } else {
         char b[48];
-        snprintf(b, sizeof b, "%ld book%s", lib_files, lib_files == 1 ? "" : "s");
-        card_row(y, "Library", b, ink);
+        snprintf(b, sizeof b, (ui_lang() == LANG_FR ? "%ld livre%s" : "%ld book%s"), lib_files, lib_files == 1 ? "" : "s");
+        card_row(y, tr("Library", "Biblioth\xC3\xA8que"), b, ink);
     }
 }
 
 static void draw_state_text(void) {
     fill(0, STATE_Y - 10, W, CARD_Y - STATE_Y - 10, WHITE);
-    text(&f_serif_bold, 62, MARGIN, STATE_Y - 10, on ? "Files over Wi-Fi is on" : "Files over Wi-Fi is off", BLACK);
-    const char *sub = !on ? "Start it to upload files from a phone or computer."
-                    : url[0] ? "Open the address or scan the code on the same Wi-Fi."
-                             : "Waiting for Wi-Fi. Join a network in the Wi-Fi app.";
+    text(&f_serif_bold, 62, MARGIN, STATE_Y - 10, on ? tr("Files over Wi-Fi is on", "Fichiers par Wi-Fi activ\xC3\xA9s") : tr("Files over Wi-Fi is off", "Fichiers par Wi-Fi d\xC3\xA9sactiv\xC3\xA9s"), BLACK);
+    const char *sub = !on ? tr("Start it to upload files from a phone or computer.", "D\xC3\xA9marrez-le pour envoyer des fichiers depuis un t\xC3\xA9l\xC3\xA9phone ou un ordinateur.")
+                    : url[0] ? tr("Open the address or scan the code on the same Wi-Fi.", "Ouvrez l'adresse ou scannez le code sur le m\xC3\xAAme Wi-Fi.")
+                             : tr("Waiting for Wi-Fi. Join a network in the Wi-Fi app.", "En attente du Wi-Fi. Rejoignez un r\xC3\xA9seau dans l'app Wi-Fi.");
     char fit[180];
     text_fit(&f_ui, 31, sub, W - 2 * MARGIN, fit, sizeof fit);
     text(&f_ui, 31, MARGIN, STATE_Y + 82, fit, 0x40);
@@ -211,7 +211,7 @@ static void draw_qr(void) {
     if (!on || !url[0]) {
         rrect_line(bx, by, box, box, 20, 3, 0xB0);
         char msg[120];
-        snprintf(msg, sizeof msg, "%s", !on ? "Start the server to show a QR code" : "QR code appears once Wi-Fi has an address");
+        snprintf(msg, sizeof msg, "%s", !on ? tr("Start the server to show a QR code", "D\xC3\xA9marrez le serveur pour afficher un QR code") : tr("QR code appears once Wi-Fi has an address", "Le QR code appara\xC3\xAEt d\xC3\xA8s que le Wi-Fi a une adresse"));
         char fit[160];
         text_fit(&f_ui, 32, msg, box - 70, fit, sizeof fit);
         text_center(&f_ui, 32, W / 2, by + box / 2 - 18, fit, 0x70);
@@ -219,7 +219,7 @@ static void draw_qr(void) {
     }
     static fs_qr q;
     if (qr_encode(url, &q)) {
-        text_center(&f_ui, 32, W / 2, by + box / 2, "The address is too long for a QR code", 0x70);
+        text_center(&f_ui, 32, W / 2, by + box / 2, tr("The address is too long for a QR code", "L'adresse est trop longue pour un QR code"), 0x70);
         return;
     }
     int total_mods = q.size + 8;
@@ -242,15 +242,15 @@ static void draw_qr(void) {
 static void draw_controls(void) {
     fill(0, POWER_Y - 10, W, H - POWER_Y + 10, WHITE);
     power_btn = (rect){MARGIN, POWER_Y, W - 2 * MARGIN, 105};
-    pill(power_btn, on ? "Stop" : "Start", !on);
+    pill(power_btn, on ? tr("Stop", "Arr\xC3\xAAter") : tr("Start", "D\xC3\xA9marrer"), !on);
 
     int bw = (W - 2 * MARGIN - 40) / 2;
     change_btn = (rect){MARGIN, PINBTN_Y, bw, 95};
     toggle_btn = (rect){MARGIN + bw + 40, PINBTN_Y, bw, 95};
-    pill(change_btn, pin_required ? "Change PIN" : "Set PIN", 0);
-    pill(toggle_btn, pin_required ? "PIN off" : "PIN on", 0);
+    pill(change_btn, pin_required ? tr("Change PIN", "Changer le PIN") : tr("Set PIN", "D\xC3\xA9" "finir le PIN"), 0);
+    pill(toggle_btn, pin_required ? tr("PIN off", "PIN d\xC3\xA9sactiv\xC3\xA9") : tr("PIN on", "PIN activ\xC3\xA9"), 0);
 
-    const char *hint = "The server stops after inactivity and when you leave this screen.";
+    const char *hint = tr("The server stops after inactivity and when you leave this screen.", "Le serveur s'arr\xC3\xAAte apr\xC3\xA8s inactivit\xC3\xA9 et quand vous quittez cet \xC3\xA9" "cran.");
     char fit[180];
     text_fit(&f_ui, 26, hint, W - 2 * MARGIN, fit, sizeof fit);
     text_center(&f_ui, 26, W / 2, HINT_Y, fit, 0x60);
@@ -260,14 +260,14 @@ static void draw_caption(void) {
     fill(0, CAPTION_Y - 6, W, POWER_Y - 10 - (CAPTION_Y - 6), WHITE);
     if (on && url[0]) {
         char fit[160];
-        text_fit(&f_ui, 28, "Scan with a phone camera, or type the address above", W - 2 * MARGIN, fit, sizeof fit);
+        text_fit(&f_ui, 28, tr("Scan with a phone camera, or type the address above", "Scannez avec l'appareil photo, ou saisissez l'adresse ci-dessus"), W - 2 * MARGIN, fit, sizeof fit);
         text_center(&f_ui, 28, W / 2, CAPTION_Y, fit, 0x60);
     }
 }
 
 static void draw_page(void) {
     on = running;
-    header("Files");
+    header(tr("Files", "Fichiers"));
     draw_state_text();
     fill(MARGIN + 4, CARD_Y + 4, W - 2 * MARGIN - 8, CARD_H - 8, WHITE);
     rrect_line(MARGIN, CARD_Y, W - 2 * MARGIN, CARD_H, 24, 3, on ? BLACK : 0xA0);
@@ -303,7 +303,7 @@ static void stop_helper(void) {
 
 static void change_pin(void) {
     char buf[16] = "";
-    if (!text_entry("New PIN", "Choose exactly 6 digits for the Files server", buf, sizeof buf, 0)) {
+    if (!text_entry(tr("New PIN", "Nouveau PIN"), tr("Choose exactly 6 digits for the Files server", "Choisissez exactement 6 chiffres pour le serveur Fichiers"), buf, sizeof buf, 0)) {
         draw_page();
         return;
     }
@@ -311,7 +311,7 @@ static void change_pin(void) {
     for (const char *p = buf; *p; p++) if (!isdigit((unsigned char)*p)) valid = 0;
     if (!valid) {
         draw_page();
-        message("Use exactly 6 digits", 1);
+        message(tr("Use exactly 6 digits", "Utilisez exactement 6 chiffres"), 1);
         return;
     }
     int was = running;
@@ -320,7 +320,7 @@ static void change_pin(void) {
     if (was) helper_run("start", NULL, NULL, 0);
     read_state();
     draw_page();
-    message("PIN saved", 1);
+    message(tr("PIN saved", "PIN enregistr\xC3\xA9"), 1);
 }
 
 static void toggle_pin(void) {
@@ -330,7 +330,7 @@ static void toggle_pin(void) {
     if (was) helper_run("start", NULL, NULL, 0);
     read_state();
     draw_page();
-    message(pin_required ? "PIN required" : "PIN turned off", 1);
+    message(pin_required ? tr("PIN required", "PIN requis") : tr("PIN turned off", "PIN d\xC3\xA9sactiv\xC3\xA9"), 1);
 }
 
 int main(void) {
@@ -394,7 +394,7 @@ int main(void) {
                 read_state();
                 draw_page();
             } else {
-                toast("Starting...");
+                toast(tr("Starting...", "D\xC3\xA9marrage..."));
                 helper_run("start", NULL, NULL, 0);
                 read_state();
                 draw_page();
