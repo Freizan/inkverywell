@@ -233,7 +233,7 @@ int fs_list(const fs_config *c, const char *vpath, fs_listing *out, fs_err *err)
         int isdir = S_ISDIR(st.st_mode);
         if (!isdir && !S_ISREG(st.st_mode)) continue; /* never offer symlinks or devices */
         fs_entry *e = &ent[n];
-        snprintf(e->name, sizeof e->name, "%s", de->d_name);
+        memcpy(e->name, de->d_name, strlen(de->d_name) + 1);
         e->dir = isdir;
         e->size = isdir ? 0 : (unsigned long long)st.st_size;
         e->mtime = (long long)st.st_mtime;
@@ -394,6 +394,24 @@ int fs_delete(const fs_config *c, const char *vpath, int recursive, int confirm,
     fs_fail(err, e == ENOENT ? 404 : e == ENOTEMPTY ? 409 : 403,
             e == ENOENT ? "Item not found" : e == ENOTEMPTY ? "Folder is not empty" : "Could not delete item");
     return -1;
+}
+
+long long fs_available_bytes(int dirfd) {
+    struct statvfs sv;
+    if (fstatvfs(dirfd, &sv)) return -1;
+    long long free_b = (long long)sv.f_bavail * (long long)sv.f_frsize;
+    if (free_b < 0) free_b = 0;
+    /* FAT32 needs a little slack for directory entries and cluster rounding. */
+    const long long margin = 512LL * 1024LL;
+    long long usable = free_b > margin ? free_b - margin : 0;
+#ifdef FILESERVER_TEST_HOOKS
+    const char *cap = getenv("FILESERVER_TEST_USABLE_BYTES");
+    if (cap && *cap) {
+        long long v = atoll(cap);
+        if (v >= 0 && v < usable) usable = v;
+    }
+#endif
+    return usable;
 }
 
 int fs_stage_create(int dirfd, char *tmp_name, size_t namen, int *out_fd, fs_err *err) {

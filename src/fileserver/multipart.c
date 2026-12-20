@@ -118,7 +118,7 @@ static const char *find_ci(const char *s, const char *needle) {
 }
 
 static int boundary_from_ctype(const char *ct, char *out, size_t outn) {
-    if (!ct || !split_ci(ct, "multipart/form-data")) return -1;
+    if (!ct || !mime_is(ct, "multipart/form-data")) return -1;
     const char *p = find_ci(ct, "boundary=");
     if (!p) return -1;
     p += 9;
@@ -288,7 +288,13 @@ int multipart_upload(const fs_config *cfg, http_conn *c, const char *path_hint, 
         mp_fail(status, err, errn, 411, "Length required");
         return -1;
     }
-    long long max_total = (long long)cfg->max_upload_mb * 1024LL * 1024LL * cfg->max_files + 1048576LL;
+    /* FAT32 cannot hold a file of 4 GiB or more, no matter what the config says. */
+    const unsigned long long fat32_max = 4294967295ULL;
+    unsigned long long per_file_limit = (unsigned long long)cfg->max_upload_mb * 1024ULL * 1024ULL;
+    if (per_file_limit > fat32_max) per_file_limit = fat32_max;
+    unsigned long long max_total_u = per_file_limit * (unsigned long long)cfg->max_files + 1048576ULL;
+    if (max_total_u > 0x7fffffffffffffffULL) max_total_u = 0x7fffffffffffffffULL;
+    long long max_total = (long long)max_total_u;
     if (c->body_remaining > max_total) {
         mp_fail(status, err, errn, 413, "Upload is too large");
         return -1;
@@ -404,6 +410,12 @@ int multipart_upload(const fs_config *cfg, http_conn *c, const char *path_hint, 
                     failed = 1;
                     break;
                 }
+                long long available = fs_available_bytes(dirfd);
+                if (available >= 0 && c->body_remaining > available) {
+                    mp_fail(status, err, errn, 507, "Not enough space on the Kindle");
+                    failed = 1;
+                    break;
+                }
                 snprintf(target_input, sizeof target_input, "%s", want);
             }
             if (nfiles >= cfg->max_files) {
@@ -419,7 +431,7 @@ int multipart_upload(const fs_config *cfg, http_conn *c, const char *path_hint, 
                 failed = 1;
                 break;
             }
-            part_sink sink = {.fd = fd, .written = 0, .limit = (unsigned long long)cfg->max_upload_mb * 1024ULL * 1024ULL,
+            part_sink sink = {.fd = fd, .written = 0, .limit = per_file_limit,
                               .status = status, .err = err, .errn = errn};
             int rnext = mp_read_part(r, delim, dlen, &sink, status, err, errn);
             int bad = rnext < 0 || sink.failed;
@@ -435,7 +447,7 @@ int multipart_upload(const fs_config *cfg, http_conn *c, const char *path_hint, 
             }
             staged_file *sf = &files[nfiles++];
             snprintf(sf->tmp, sizeof sf->tmp, "%s", tmp);
-            snprintf(sf->name, sizeof sf->name, "%s", clean);
+            memcpy(sf->name, clean, strlen(clean) + 1);
             sf->size = sink.written;
             more = rnext;
         } else if (!strcmp(field_name, "path")) {

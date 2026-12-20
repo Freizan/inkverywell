@@ -23,6 +23,7 @@ static const char *reason(int status) {
     case 413: return "Payload Too Large";
     case 414: return "URI Too Long";
     case 415: return "Unsupported Media Type";
+    case 429: return "Too Many Requests";
     case 431: return "Request Header Fields Too Large";
     case 500: return "Internal Server Error";
     case 501: return "Not Implemented";
@@ -134,7 +135,7 @@ int http_read_request(http_conn *c, int *status, char *err, size_t errn) {
         snprintf(err, errn, "Method not allowed");
         return 1;
     }
-    snprintf(c->method, sizeof c->method, "%s", hdr);
+    memcpy(c->method, hdr, strlen(hdr) + 1);
     if (strcmp(sp2 + 1, "HTTP/1.1") && strcmp(sp2 + 1, "HTTP/1.0")) {
         *status = 400;
         snprintf(err, errn, "Unsupported HTTP version");
@@ -145,7 +146,7 @@ int http_read_request(http_conn *c, int *status, char *err, size_t errn) {
         snprintf(err, errn, "Request target is too long");
         return 1;
     }
-    snprintf(c->target, sizeof c->target, "%s", sp1 + 1);
+    memcpy(c->target, sp1 + 1, strlen(sp1 + 1) + 1);
     if (c->target[0] != '/') {
         *status = 400;
         snprintf(err, errn, "Invalid request target");
@@ -155,10 +156,10 @@ int http_read_request(http_conn *c, int *status, char *err, size_t errn) {
     if (q) {
         *q++ = 0;
         if (strlen(q) >= sizeof c->query) { *status = 414; snprintf(err, errn, "Query is too long"); return 1; }
-        snprintf(c->query, sizeof c->query, "%s", q);
+        memcpy(c->query, q, strlen(q) + 1);
     }
     if (strlen(c->target) >= sizeof c->path) { *status = 414; snprintf(err, errn, "Request path is too long"); return 1; }
-    snprintf(c->path, sizeof c->path, "%s", c->target);
+    memcpy(c->path, c->target, strlen(c->target) + 1);
 
     /* Parse headers. */
     long long content_length = -1;
@@ -198,7 +199,7 @@ int http_read_request(http_conn *c, int *status, char *err, size_t errn) {
             } else if (!strcasecmp(name, "transfer-encoding")) {
                 chunked = 1;
             } else if (!strcasecmp(name, "expect")) {
-                if (split_ci(val, "100-continue")) c->expect_continue = 1;
+                if (http_token_has(val, "100-continue")) c->expect_continue = 1;
             }
         }
         *next = save;

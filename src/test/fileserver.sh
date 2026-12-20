@@ -31,7 +31,7 @@ chmod 600 "$WORK/us/linux/fileserver.pin"
 printf 'orphan' > "$WORK/us/documents/.inkwell-part-deadbeef"
 
 $PY "$ROOT/src/fileserver/embed.py" "$WORK/web.c" "$ROOT/src/fileserver/web"
-CFLAGS="-std=gnu11 -O1 -g -Wall -Wno-unused-function -fno-omit-frame-pointer -fsanitize=address,undefined"
+CFLAGS="-std=gnu11 -O1 -g -Wall -Wno-unused-function -fno-omit-frame-pointer -fsanitize=address,undefined -DFILESERVER_TEST_HOOKS"
 DEFS="-DFS_RUNTIME_DIR=\"$WORK/run\" -DFS_PERSIST_DIR=\"$WORK/us/linux\" -DFS_USERSTORE=\"$WORK/us\" -DFS_PROTECTED_DIR=\"$WORK/us/linux\" -DFS_DOCS_DIR=\"$WORK/us/documents\" -DFS_NOTES_DIR=\"$WORK/us/notes\""
 # shellcheck disable=SC2086
 ${CC:-cc} $CFLAGS $DEFS -I"$ROOT/src/fileserver" \
@@ -135,6 +135,13 @@ code=$(curl -sS -o "$WORK/resp" -D "$WORK/hdr" -w '%{http_code}' -H 'Content-Typ
     -d '{"pin":"123456"}' "$BASE/api/login") || fail "login curl failed"
 [ "$code" = 200 ] || fail "valid login failed with $code"
 grep -qi '^Set-Cookie: inkwell_session=.*HttpOnly' "$WORK/hdr" || fail "login cookie is not HttpOnly"
+$PY - "$WORK/hdr" <<'PY' || fail "session cookie is not a 256-bit random token"
+import re, sys
+h = open(sys.argv[1], 'r', errors='replace').read()
+m = re.search(r'(?im)^Set-Cookie:\s*inkwell_session=([0-9a-f]+);', h)
+assert m, h
+assert len(m.group(1)) == 64, m.group(1)
+PY
 code=$(curl -sS -o "$WORK/resp" -w '%{http_code}' -H 'Content-Type: application/json' \
     -d '{"pin":"000000"}' "$BASE/api/login") || fail "wrong login curl failed"
 [ "$code" = 401 ] || fail "wrong PIN login returned $code"
@@ -187,7 +194,11 @@ for bad in 'documents/bad/../x' 'documents/.hidden' 'documents/evil:name' 'docum
 done
 apost /api/mkdir '{"path":"notes/Sub Folder"}'
 
-# Uploads: form path field, multiple files, traversal filename, cleanup.
+# Uploads: strict MIME type, form path field, multiple files, traversal filename, cleanup.
+expect 415 POST "$BASE/api/upload?path=documents" -H "X-Inkwell-Pin: $PIN" \
+    -H 'Content-Type: multipart/form-data-bogus; boundary=----x' --data-binary '------x--'
+expect 415 POST "$BASE/api/upload?path=documents" -H "X-Inkwell-Pin: $PIN" \
+    -H 'Content-Type: multipart/form-datax; boundary=----x' --data-binary '------x--'
 printf 'hello world' > "$WORK/hello.txt"
 printf 'picture' > "$WORK/pic.jpg"
 printf 'book data' > "$WORK/book.epub"
@@ -383,6 +394,10 @@ $PY -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["remaining_s"]
 expect 401 GET "$BASE/api/files?path="
 expect 401 POST "$BASE/api/login" -H 'Content-Type: application/json' -d '{"pin":"000000"}'
 expect 401 POST "$BASE/api/upload?path=documents" -F "files=@$WORK/a.txt;filename=x.txt"
+# The static shell is reachable without a PIN, but must not keep the server awake.
+expect 200 GET "$BASE/"
+expect 200 GET "$BASE/app.js"
+expect 200 GET "$BASE/style.css"
 expect 404 GET "$BASE/api/nope" -H "X-Inkwell-Pin: $PIN"
 "$BIN" status --json > "$WORK/s3.json" || fail "status failed"
 $PY -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["remaining_s"] <= 2, d' "$WORK/s3.json" \
@@ -443,6 +458,72 @@ start_fg
 port_and_status
 expect 200 GET "$BASE/api/files?path=" -H "X-Inkwell-Pin: 654321"
 expect 401 GET "$BASE/api/files?path=" -H "X-Inkwell-Pin: 123456"
+stop_fg
+
+# ---- PIN brute-force throttling (parallel login attempts) ------------------
+printf '# keep this comment\nport=0\nbind=127.0.0.1\nidle_seconds=120\nmax_upload_mb=1\nmax_files=2\npin_required=1\n' \
+    > "$WORK/us/linux/fileserver.conf"
+PIN=654321
+start_fg
+port_and_status
+$PY - "$PORT" <<'PY' || fail "parallel wrong PIN attempts were not rate-limited"
+import socket, sys, threading
+port = int(sys.argv[1])
+barrier = threading.Barrier(8)
+results = [None] * 8
+def attempt(i):
+    body = b'{"pin":"000000"}'
+    req = (f"POST /api/login HTTP/1.1\r\nHost: x\r\nConnection: close\r\n"
+           f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body
+    barrier.wait()
+    s = socket.create_connection(("127.0.0.1", port), timeout=15)
+    s.sendall(req)
+    data = b""
+    while b"\r\n" not in data:
+        chunk = s.recv(1024)
+        if not chunk:
+            break
+        data += chunk
+    s.close()
+    results[i] = int(data.split()[1])
+threads = [threading.Thread(target=attempt, args=(i,)) for i in range(8)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+assert sorted(results) == [401] * 5 + [429] * 3, results
+PY
+expect 429 POST "$BASE/api/login" -H 'Content-Type: application/json' -d '{"pin":"654321"}'
+expect 429 GET "$BASE/api/files?path=" -H "X-Inkwell-Pin: 654321"
+stop_fg
+
+# ---- free-space refusal ----------------------------------------------------
+printf '# keep this comment\nport=0\nbind=127.0.0.1\nidle_seconds=120\nmax_upload_mb=1\nmax_files=2\npin_required=1\n' \
+    > "$WORK/us/linux/fileserver.conf"
+export FILESERVER_TEST_USABLE_BYTES=2097152
+start_fg
+unset FILESERVER_TEST_USABLE_BYTES
+port_and_status
+$PY - "$PORT" "$PIN" <<'PY' || fail "upload larger than free space did not return 507"
+import socket, sys
+port, pin = int(sys.argv[1]), sys.argv[2]
+head = (f"POST /api/upload?path=documents HTTP/1.1\r\nHost: x\r\nX-Inkwell-Pin: {pin}\r\n"
+        f"Content-Type: multipart/form-data; boundary=testboundary\r\nContent-Length: 2500000\r\n\r\n").encode()
+part = (b"--testboundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"too-big.bin\"\r\n"
+        b"Content-Type: application/octet-stream\r\n\r\n")
+s = socket.create_connection(("127.0.0.1", port), timeout=15)
+s.sendall(head + part)
+resp = b""
+while b"\r\n" not in resp:
+    chunk = s.recv(1024)
+    if not chunk:
+        break
+    resp += chunk
+s.close()
+assert len(resp.split()) >= 2 and int(resp.split()[1]) == 507, resp[:200]
+PY
+[ ! -e "$WORK/us/documents/too-big.bin" ] || fail "507 upload left a file"
+if find "$WORK/us" -name '.inkwell-part-*' | grep -q .; then fail "507 upload left a staging file"; fi
 stop_fg
 
 # ---- root confinement ------------------------------------------------------

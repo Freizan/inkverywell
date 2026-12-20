@@ -42,6 +42,51 @@ static void touch_activity(void *ctx) {
     sh->last_activity = (int)time(NULL);
 }
 
+/* ---- shared authentication state ----------------------------------------- */
+
+static void auth_state_lock(fs_shared *sh) {
+    while (__atomic_exchange_n(&sh->auth_lock, 1, __ATOMIC_ACQUIRE)) {
+        struct timespec ts = {0, 1000 * 1000};
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void auth_state_unlock(fs_shared *sh) {
+    __atomic_store_n(&sh->auth_lock, 0, __ATOMIC_RELEASE);
+}
+
+/* Checks the PIN while serialising failed-attempt counters across the forked
+ * workers. Returns 1 on success, 0 on a wrong PIN and -1 while locked out. */
+static int auth_pin_attempt(fs_shared *sh, const fs_config *cfg, const char *pin) {
+    auth_state_lock(sh);
+    int now = (int)time(NULL);
+    if (sh->lockout_until && now >= sh->lockout_until) {
+        sh->lockout_until = 0;
+        sh->failed_logins = 0;
+    }
+    if (sh->lockout_until > now) {
+        auth_state_unlock(sh);
+        return -1;
+    }
+    if (auth_pin_equals(pin, cfg->pin)) {
+        sh->failed_logins = 0;
+        sh->lockout_until = 0;
+        sh->lockout_level = 0;
+        auth_state_unlock(sh);
+        return 1;
+    }
+    sh->failed_logins++;
+    if (sh->failed_logins >= 5) {
+        static const int backoff[] = {5, 15, 60};
+        int level = sh->lockout_level < 3 ? sh->lockout_level : 3;
+        if (sh->lockout_level < 3) sh->lockout_level++;
+        sh->lockout_until = now + backoff[level < 3 ? level : 2];
+        sh->failed_logins = 0;
+    }
+    auth_state_unlock(sh);
+    return 0;
+}
+
 static int ip_of(const char *ifname, char *out, size_t outn) {
     struct ifreq r;
     int s = socket(AF_INET, SOCK_DGRAM, 0);
@@ -127,14 +172,14 @@ static void handle_control(int fd, const fs_config *cfg, fs_shared *sh) {
 
 static int body_value(const char *body, size_t len, const char *ctype, const char *key, char *out, size_t outn) {
     (void)len;
-    int json = (ctype && split_ci(ctype, "application/json")) || (body && *body == '{');
+    int json = (ctype && mime_is(ctype, "application/json")) || (body && *body == '{');
     if (json) return json_get_string(body, key, out, outn);
     return form_get(body, key, out, outn);
 }
 
 static int body_bool(const char *body, size_t len, const char *ctype, const char *key, int *out) {
     (void)len;
-    int json = (ctype && split_ci(ctype, "application/json")) || (body && *body == '{');
+    int json = (ctype && mime_is(ctype, "application/json")) || (body && *body == '{');
     if (json) return json_get_bool(body, key, out);
     char val[32];
     if (form_get(body, key, val, sizeof val)) return -1;
@@ -144,7 +189,7 @@ static int body_bool(const char *body, size_t len, const char *ctype, const char
 
 static void send_csp(int fd, int status, const char *ctype, const char *body, size_t len) {
     const char *extra = NULL;
-    if (split_ci(ctype, "text/html"))
+    if (mime_is(ctype, "text/html"))
         extra = "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'\r\n";
     http_response(fd, status, ctype, body, len, extra);
 }
@@ -196,20 +241,36 @@ static void handle_login(int fd, const fs_config *cfg, fs_shared *sh, http_conn 
         return;
     }
     free(body);
-    if (cfg->pin_required && !auth_pin_equals(pin, cfg->pin)) {
-        usleep(250000);
-        http_error(fd, 401, "Invalid PIN");
-        return;
+    if (cfg->pin_required) {
+        int ar = auth_pin_attempt(sh, cfg, pin);
+        if (ar < 0) {
+            http_error(fd, 429, "Too many attempts, try again later");
+            return;
+        }
+        if (ar == 0) {
+            usleep(250000);
+            http_error(fd, 401, "Invalid PIN");
+            return;
+        }
     }
     sh->last_activity = (int)time(NULL);
-    char token[32], cookie[160];
-    auth_make_token(cfg, sh->nonce, token, sizeof token);
-    snprintf(cookie, sizeof cookie, "Set-Cookie: inkwell_session=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400\r\n", token);
+    char cookie[200];
+    snprintf(cookie, sizeof cookie, "Set-Cookie: inkwell_session=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400\r\n",
+             sh->session_token);
     http_json(fd, 200, "{\"ok\":true}", cookie);
 }
 
 static int require_auth(int fd, const fs_config *cfg, fs_shared *sh, http_conn *c) {
-    if (auth_request_ok(cfg, c->cookie, c->pin, sh->nonce)) return 0;
+    if (!cfg->pin_required) return 0;
+    if (auth_cookie_ok(cfg, sh->session_token, c->cookie)) return 0;
+    if (c->pin[0]) {
+        int ar = auth_pin_attempt(sh, cfg, c->pin);
+        if (ar < 0) {
+            http_error(fd, 429, "Too many attempts, try again later");
+            return -1;
+        }
+        if (ar == 1) return 0;
+    }
     http_error(fd, 401, "PIN required");
     return -1;
 }
@@ -238,7 +299,11 @@ static void handle_connection(int fd, const fs_config *cfg, fs_shared *sh) {
         goto done;
     }
     if (!strcmp(c->method, "GET") && (!strcmp(c->path, "/") || !strcmp(c->path, "/app.js") || !strcmp(c->path, "/style.css"))) {
-        if (sh) sh->last_activity = (int)time(NULL);
+        /* Serving the static shell is not proof of a session: don't let an
+         * unauthenticated GET keep the server alive. */
+        if (sh && (!cfg->pin_required || auth_cookie_ok(cfg, sh->session_token, c->cookie) ||
+                   (c->pin[0] && auth_pin_equals(c->pin, cfg->pin))))
+            sh->last_activity = (int)time(NULL);
         if (!strcmp(c->path, "/")) send_csp(fd, 200, "text/html; charset=utf-8", fs_web_index, strlen(fs_web_index));
         else if (!strcmp(c->path, "/app.js")) http_response(fd, 200, "application/javascript; charset=utf-8", fs_web_app, strlen(fs_web_app), NULL);
         else http_response(fd, 200, "text/css; charset=utf-8", fs_web_style, strlen(fs_web_style), NULL);
@@ -391,10 +456,11 @@ int server_run(const fs_config *cfg) {
     fs_shared *sh = mmap(NULL, sizeof *sh, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (sh == MAP_FAILED) return 1;
     memset(sh, 0, sizeof *sh);
-    unsigned char rnd[8];
-    if (rand_bytes(rnd, sizeof rnd)) memset(rnd, 0x5a, sizeof rnd);
-    snprintf(sh->nonce, sizeof sh->nonce, "%02x%02x%02x%02x%02x%02x%02x%02x",
-             rnd[0], rnd[1], rnd[2], rnd[3], rnd[4], rnd[5], rnd[6], rnd[7]);
+    if (auth_generate_token(sh->session_token, sizeof sh->session_token)) {
+        fprintf(stderr, "fileserver: cannot generate a session token\n");
+        munmap(sh, sizeof *sh);
+        return 1;
+    }
 
     fs_cleanup_partials(cfg);
     refresh_library(cfg, sh);
