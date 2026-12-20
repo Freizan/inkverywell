@@ -1,7 +1,7 @@
 # Strict verification for every pull request. The jobs here are meant to be
 # required status checks in branch protection: a PR cannot merge until the
 # lint checks, the gcc and clang test runs under ASan/UBSan, the strict
-# compiler checks and the full Kindle cross-build all pass.
+# compiler checks and the full Kindle cross-build of both editions pass.
 name: PR Gate
 
 on:
@@ -29,60 +29,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check for merge conflict markers
-        run: |
-          set -euo pipefail
-          if git grep -nE '^(<<<<<<<|=======|>>>>>>>)( |$)' -- . ':!downloads' ':!out'; then
-            echo "::error::Merge conflict markers found"
-            exit 1
-          fi
-      - name: Check shell script syntax
-        run: |
-          set -euo pipefail
-          while IFS= read -r -d '' f; do
-            case "$f" in
-              *.sh|*.bash) ;;
-              *) [ -x "$f" ] || continue ;;
-            esac
-            first=$(sed -n '1{s/\r$//;p;}' "$f")
-            case "$first" in
-              '#!/bin/sh'*) sh -n "$f" ;;
-              '#!/bin/bash'*) bash -n "$f" ;;
-            esac
-          done < <(git ls-files -z)
-      - name: Check Python syntax
-        run: |
-          set -euo pipefail
-          git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
-      - name: Check JavaScript syntax
-        run: |
-          set -euo pipefail
-          git ls-files -z -- '*.js' | xargs -0 -r -n1 node --check
-      - name: Check embedded web assets stay offline
-        run: |
-          set -euo pipefail
-          web=$(git ls-files -- 'src/fileserver/web')
-          if [ -n "$web" ] && git grep -nE 'https?://' -- src/fileserver/web; then
-            echo "::error::Embedded web assets must not reference external URLs"
-            exit 1
-          fi
-      - name: Run ShellCheck (errors)
-        run: |
-          set -euo pipefail
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq shellcheck
-          fi
-          while IFS= read -r -d '' f; do
-            case "$f" in
-              *.sh|*.bash) ;;
-              *) [ -x "$f" ] || continue ;;
-            esac
-            first=$(sed -n '1{s/\r$//;p;}' "$f")
-            case "$first" in
-              '#!/bin/sh'*|'#!/bin/bash'*) shellcheck -S error "$f" ;;
-            esac
-          done < <(git ls-files -z)
+      - name: Install ShellCheck if needed
+        run: command -v shellcheck >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck)
+      - name: Run tools/check.sh lint
+        run: tools/check.sh lint
 
   strict-compile:
     name: Strict compiler checks
@@ -90,22 +40,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Compile fileserver and QR code with -Werror
-        run: |
-          set -euo pipefail
-          fileserver_src=$(git ls-files -- 'src/fileserver/*.c')
-          if [ -z "$fileserver_src" ]; then
-            echo "src/fileserver is not present in this checkout; nothing to compile"
-            exit 0
-          fi
-          python3 src/fileserver/embed.py /tmp/fileserver-web.c src/fileserver/web
-          WARN="-Wall -Wextra -Werror -Wshadow -Wformat=2 -Wundef -Wstrict-prototypes"
-          for cc in gcc clang; do
-            echo "== $cc fileserver"
-            $cc -std=gnu11 -O1 $WARN -Isrc/fileserver -fsyntax-only src/fileserver/*.c /tmp/fileserver-web.c
-            echo "== $cc fileserver_qr"
-            $cc -std=gnu11 -O1 $WARN -Isrc/fileserver -fsyntax-only src/test/fileserver_qr.c src/fileserver/qr.c
-          done
+      - name: Run tools/check.sh strict
+        run: tools/check.sh strict
 
   tests:
     name: Host tests (${{ matrix.cc }})
@@ -120,33 +56,26 @@ jobs:
       - name: Run every test under ASan and UBSan
         env:
           CC: ${{ matrix.cc }}
-        run: |
-          set -euo pipefail
-          for t in src/test/*.sh; do
-            echo "::group::$t"
-            sh "$t"
-            echo "::endgroup::"
-          done
+        run: tools/check.sh test
 
   cross-build:
-    name: Cross-build Kindle image and package
+    name: Cross-build Kindle image and package (${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [common, pw4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: downloads
-          key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'build-rootfs.sh') }}
+          key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'tools/packages.conf', 'tools/apkindex.sha256', 'build-rootfs.sh') }}
           restore-keys: |
             downloads-
-      - name: Cross-build everything and the install package
+      - name: Cross-build and verify the ${{ matrix.target }} package
         run: |
           set -euo pipefail
-          V="pr-${GITHUB_SHA::7}"
-          tools/in-alpine.sh "QUICK_ONLY=1 tools/fetch.sh && tools/release.sh $V"
-          test -s out/alpine.img
-          test -s out/files
-          test -s out/fileserver
-          test -s "dist/Inkwell-$V.zip"
-          (cd dist && sha256sum -c SHA256SUMS)
+          V="pr-${GITHUB_SHA::7}-${{ matrix.target }}"
+          tools/in-alpine.sh "QUICK_ONLY=1 tools/fetch.sh && INKWELL_VERSION=$V tools/check.sh package ${{ matrix.target }}"

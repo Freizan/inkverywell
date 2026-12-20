@@ -17,10 +17,11 @@ e2() { for d in /opt/homebrew/opt/e2fsprogs/sbin /usr/local/opt/e2fsprogs/sbin /
 # Alpine keeps debugfs in a different directory from mke2fs.
 MKE2FS=$(e2 mke2fs) DEBUGFS=$(e2 debugfs) E2FSCK=$(e2 e2fsck)
 TZ_NAME="${TZ_NAME:-UTC}"
-MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.24
 # mupdf-tools renders PDF and EPUB pages for Books and arXiv, and python3 runs
-# the code Quill writes in the terminal.
-PKGS="dropbear dropbear-scp dropbear-dbclient busybox-extras wpa_supplicant tzdata curl mupdf-tools python3 python3-pyc"
+# the code Quill writes in the terminal. The shared list is cached offline by
+# tools/fetch.sh.
+# shellcheck source=tools/packages.conf
+. tools/packages.conf
 
 ./build-ui.sh
 ./build-doom.sh >/dev/null
@@ -31,20 +32,29 @@ mkdir -p "$S"
 tar -xpzf "$A"/alpine-minirootfs-3.24.2-armv7.tar.gz -C "$S"
 
 # Unpack the packages directly so everything works on first boot. own-init
-# registers them with apk from /root/pkgs the first time it runs.
-mkdir -p "$S/root/pkgs"
+# registers them with apk from /usr/local/share/inkwell/pkgs the first time
+# it runs. They stay out of /root, which is the owner's and moves to the next
+# version with an update (inkwell-update carry).
+mkdir -p "$S/usr/local/share/inkwell/pkgs"
 for rp in $(python3 tools/apkdeps.py downloads/APKINDEX.main,downloads/APKINDEX.community $PKGS); do
     p=${rp#*/}
     if [ ! -f "$A/$p.apk" ]; then
-        curl -sf --retry 3 -o "$A/$p.apk.part" "$MIRROR/${rp%%/*}/armv7/$p.apk"
-        mv "$A/$p.apk.part" "$A/$p.apk"
+        echo "missing $A/$p.apk; run tools/fetch.sh first" >&2
+        exit 1
     fi
-    cp "$A/$p.apk" "$S/root/pkgs/"
+    cp "$A/$p.apk" "$S/usr/local/share/inkwell/pkgs/"
     tar -xpzf "$A/$p.apk" -C "$S" --exclude '.SIGN*' --exclude '.PKGINFO' --exclude '.pre-*' --exclude '.post-*' --exclude '.trigger'
 done
 
 cp -R src/rootfs/. "$S/" # "dir/." copies the contents with both BSD and GNU cp
 if [ "$RELEASE_TARGET" = pw4 ]; then touch "$S/etc/own/pw4-release"; fi
+# The release version, which inkwell-update compares with GitHub's releases.
+[ -n "${INKWELL_VERSION:-}" ] && echo "$INKWELL_VERSION" > "$S/etc/own/version"
+# The repository whose releases it updates from (GitHub Actions sets it).
+[ -n "${INKWELL_REPO:-}" ] && echo "$INKWELL_REPO" > "$S/etc/own/release-repo"
+# The home screen's apps as released, so an update can tell the ones the
+# owner added from the ones a release dropped.
+cp "$S/etc/own/apps" "$S/etc/own/apps.release"
 mkdir -p "$S/root/.ssh" "$S/etc/dropbear" "$S/usr/share/fonts/inkwell" "$S/usr/local/games"
 # Your own SSH key (made by ./ssh.sh) and a fixed host key, so rebuilding the
 # image doesn't trip SSH's host key check. Release images set NO_KEYS=1 and
@@ -57,7 +67,7 @@ fi
 chmod 700 "$S/root" "$S/root/.ssh"
 chmod 1777 "$S/tmp"
 cp fonts/*.ttf "$S/usr/share/fonts/inkwell/"
-for p in home lock splash wifi settings notes sketch browser term chess books arxiv sshapp dashboard library files fileserver doom quill quill-code inkllm tap; do cp out/$p "$S/usr/local/bin/"; done
+for p in home lock splash wifi settings update notes sketch browser term chess books arxiv sshapp dashboard library files fileserver doom quill quill-code inkllm tap; do cp out/$p "$S/usr/local/bin/"; done
 cp out/rd-kindle out/triking "$S/usr/local/games/"
 mkdir -p "$S/usr/local/share/doom"
 cp downloads/doom/doom1.wad "$S/usr/local/share/doom/" # the shareware episode, free to share

@@ -116,6 +116,16 @@ The Dashboard reads its settings from `linux/dashboard.conf` on the Kindle's dri
 
 Everything is fetched again every `refresh_minutes` (15 by default) while the Kindle is awake, and tapping the line at the bottom fetches it now. The Kindle needs Wi-Fi for all of it. Leaving the Dashboard open keeps the Kindle from suspending, which uses noticeably more battery than sleeping, so keep it on the charger if it stays up for days.
 
+## Updating over Wi-Fi
+
+OTA is available for testing in [v1.8.0-beta.2 (common)](https://github.com/pragyaangaur/inkwell/releases/tag/v1.8.0-beta.2) and [v1.9.0-beta.2 (PW4)](https://github.com/pragyaangaur/inkwell/releases/tag/v1.9.0-beta.2). Install the beta for your model over USB first. Physical validation of the final integrated images is pending.
+
+In Settings, tap **Software update**, then **Check for updates**. Inkwell asks GitHub for the newest release of its own edition, common or PW4, downloads it, and checks it against the release's `SHA256SUMS` before it keeps anything. The update installs at the next restart. It goes next to the running system, never over it, and the version it replaces stays on the drive as `linux/alpine.img.old`.
+
+If the new version does not reach its home screen, the Kindle opens its normal UI once, and the next **Inkwell: start** brings back the version you had. To go back later, tap **Go back to the earlier version** on the same screen, or **Inkwell: roll back** in the Kindle library. Both the installed edition and the target release must include OTA rollback support. Install the first OTA-capable build over USB; earlier releases cannot be installed through OTA. Your settings and apps go with the update. Everything in `linux/` on the drive stays where it is, and from inside the system the update takes the home screen's apps in your order, including ones you added such as Verso and their programs, the Kindle's name, its SSH host key and your files in `/root`. Apps the new release no longer ships drop off the home screen, and its new apps appear at the end. Release apps you removed stay removed. To keep anything else, such as a program you installed, add its path to `/etc/own/keep`. The update copies all of this when it downloads, and again when Inkwell restarts or powers off.
+
+Turn on **Beta releases** on the same screen to also get prereleases, such as `1.6.0-beta.1`. A beta channel still takes a newer stable release. The choice is the file `linux/update-beta` on the drive, so it stays through updates. An image updates from the GitHub repository that built it, so a fork's releases update from the fork. Each release on GitHub also runs a check in the `update-over-the-air` job: it downloads the release with the real updater, opens it, carries an owner's settings and apps into it, and lets the release's own `boot.sh` install it, confirm it and roll it back.
+
 ## The Library
 
 The Library reads its settings from `linux/library.conf` on the Kindle's drive. Copy `linux/library.conf.example` from the release to `library.conf` and set `url =` to the address of your server's OPDS catalogue, such as `http://192.168.1.10:8765/api/v1/opds` for BookOrbit or `http://192.168.1.10:8083/opds` for Calibre-Web. Servers that ask for a login also need `user =` and `pass =`. BookOrbit wants an OPDS user from its settings, not your web login. The login travels unencrypted over `http://`, so keep it to a network you trust or use HTTPS. Library sends the configured login only when requesting URLs on the configured origin.
@@ -142,7 +152,7 @@ The page works without any internet connection or CDN: all HTML, CSS and JavaScr
 
 ## Going back to the normal Kindle
 
-- **Once:** in Settings, tap **Open the stock Kindle UI once**. The Kindle reboots into its own UI, and the next boot is Inkwell again. Pressing the power button while the Inkwell splash is showing does the same thing.
+- **Once:** in Settings, tap **Kindle UI once**. The Kindle reboots into its own UI, and the next boot is Inkwell again. Pressing the power button while the Inkwell splash is showing does the same thing.
 - **For good:** go back to the normal UI once, then tap **Inkwell: off** in the library. **Inkwell: start** turns it back on.
 - **Uninstall:** in the normal UI, tap **Inkwell: uninstall**. That removes the boot hook, and you can then delete the `linux` folder from the drive.
 
@@ -250,7 +260,7 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 
 ## Build it yourself
 
-The build runs on macOS (Apple Silicon or Intel) and on Linux. On Linux, the simplest way is an Alpine container with `clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra perl-utils curl zip binutils`, and with Docker `tools/in-alpine.sh 'QUICK_ONLY=1 tools/fetch.sh && tools/release.sh 1.1.0'` does it all. GitHub Actions does the same on every push to `main` and keeps the zip as a download.
+The build runs on macOS (Apple Silicon or Intel) and on Linux. On Linux, the simplest way is an Alpine container with `clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra perl-utils curl zip binutils`, and with Docker or Podman `tools/in-alpine.sh 'QUICK_ONLY=1 tools/fetch.sh && tools/release.sh 1.1.0'` does it all. Run `tools/build-container.sh` once to cache the image, and `tools/check.sh fast` runs the lint, strict compile and host tests (it enters the container automatically when the host lacks the tools); `tools/check.sh package common` or `pw4` cross-builds and checks a release zip. GitHub Actions runs the host tests on every push to `main` and keeps the zip as a download.
 
 Releases are published by the `Release` workflow (`.github/workflows/release.yml`). Push a version tag, or run the workflow by hand from the Actions tab:
 
@@ -277,7 +287,7 @@ tools/fetch.sh
 ./build-rootfs.sh
 ```
 
-`tools/fetch.sh` downloads the Alpine minirootfs and packages, a sysroot made from Alpine's musl and libc++ packages, llama.cpp v0.7.0, the shareware Doom WAD and the three models into `downloads/`. `./build-rootfs.sh` compiles everything and writes `out/alpine.img`, and `tools/release.sh 1.4.0 common` builds the common release ZIP in `dist/`, and `tools/release.sh 1.5.0 pw4` builds the PW4-only edition. The `release-target` file records the default edition for that Git revision and CI uses it when building tags. Set `TZ_NAME` to change the image's default time zone. If `keys/` holds a key from `./ssh.sh`, the image you build includes it.
+`tools/fetch.sh` downloads the Alpine minirootfs, packages and package indexes, a sysroot made from Alpine's musl and libc++ packages, llama.cpp v0.7.0, the shareware Doom WAD and the models into `downloads/`. Every `.apk` is checked against the APKINDEX checksum, and `tools/apkindex.sha256` pins the two APKINDEX files; corrupt cached files are removed and fetched again once. After `tools/fetch.sh` has populated `downloads/`, `./build-rootfs.sh` and `tools/release.sh` work offline: the build no longer downloads packages. Run `tools/fetch.sh --update-index` explicitly to refresh the pinned indexes. `./build-rootfs.sh` compiles everything and writes `out/alpine.img`, and `tools/release.sh 1.4.0 common` builds the common release ZIP in `dist/`, and `tools/release.sh 1.5.0 pw4` builds the PW4-only edition. The `release-target` file records the default edition for that Git revision and CI uses it when building tags. Set `TZ_NAME` to change the image's default time zone. If `keys/` holds a key from `./ssh.sh`, the image you build includes it.
 
 | Path | What it holds |
 | --- | --- |

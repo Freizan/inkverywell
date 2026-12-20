@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 V=${1:?usage: tools/release.sh version [common|pw4]}
 TARGET=${2:-$(cat release-target)}
 case "$TARGET" in common|pw4) ;; *) echo "Unknown release target: $TARGET" >&2; exit 1 ;; esac
-NO_KEYS=1 TZ_NAME=UTC RELEASE_TARGET="$TARGET" ./build-rootfs.sh
+NO_KEYS=1 TZ_NAME=UTC RELEASE_TARGET="$TARGET" INKWELL_VERSION="$V" INKWELL_REPO="${GITHUB_REPOSITORY:-}" ./build-rootfs.sh
 R=out/release/Inkwell
 rm -rf out/release dist
 mkdir -p $R/linux/models $R/documents dist

@@ -10,7 +10,7 @@ mountpoint -q /tmp || mount -t tmpfs -o mode=1777 tmpfs /tmp
 mountpoint -q /run || mount -t tmpfs -o mode=755 tmpfs /run
 mkdir -p /var/log /run/own
 # The log lives in the image, so cap it: past 1 MB the old one becomes own.log.1.
-[ "$(wc -c < /var/log/own.log 2>/dev/null || echo 0)" -gt 1048576 ] && mv -f /var/log/own.log /var/log/own.log.1
+[ "$(wc -c 2>/dev/null < /var/log/own.log || echo 0)" -gt 1048576 ] && mv -f /var/log/own.log /var/log/own.log.1
 exec >>/var/log/own.log 2>&1
 echo "=== $(date) own-init"
 hostname -F /etc/hostname
@@ -30,7 +30,7 @@ if [ -s $U/timezone ]; then
     fi
 fi
 if [ ! -f /etc/.apk-registered ]; then
-    apk add --no-network /root/pkgs/*.apk && touch /etc/.apk-registered
+    apk add --no-network /usr/local/share/inkwell/pkgs/*.apk && touch /etc/.apk-registered
 fi
 ifconfig lo 127.0.0.1 up
 
@@ -152,5 +152,7 @@ done
 killall udhcpd 2>/dev/null
 ssh-wifi stop
 fileserver stop >/dev/null 2>&1
+# A staged update takes the owner's latest settings and apps with it.
+[ -f $U/UPDATE_READY ] && inkwell-update carry
 sync
 exit $rc
