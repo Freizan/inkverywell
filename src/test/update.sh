@@ -6,7 +6,7 @@
 # update ready that is not whole, or removes or readies alpine.img.new while
 # a loop device still holds it.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT HUP INT TERM
 U=$W/us/linux
@@ -377,7 +377,7 @@ for f in "mount" "cp -a */old/root */new/root" "mv -f */UPDATE_READY.part */UPDA
     reset; upd download || fail "download: $(cat "$W/out")"
     if [ "$f" = mount ]; then LEAK=MOUNT_FAILS; else FAIL=$f; fi
     if upd carry; then fail "carry, $f fails: succeeded"; fi
-    LEAK= FAIL=
+    LEAK='' FAIL=''
     [ ! -e "$U/UPDATE_READY" ] || fail "carry, $f fails: left it ready"
     loop_open && fail "carry, $f fails: left the image open"
     clean "carry, $f fails"
