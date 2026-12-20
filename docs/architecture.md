@@ -121,10 +121,11 @@ restart or launch `inkllm` themselves; `quill` is also started with
 
 ## `render.js` / MuPDF protocol
 
-`src/ui/books.c` keeps a persistent `mutool run render.js` helper. The
-child's stdout goes through a pseudo-terminal (`openpty`) because MuPDF's
-stdio output is buffered on pipes and would not arrive line by line. The
-protocol is line-based, fields separated by tabs:
+`src/ui/mupdf_client.h` (used by `src/ui/books.c`) keeps a persistent
+`mutool run render.js` helper. The child's stdout goes through a
+pseudo-terminal (`openpty`) because MuPDF's stdio output is buffered on
+pipes and would not arrive line by line. The protocol is line-based, fields
+separated by tabs:
 
 ```
 open <path> <w> <h> <em> [css file] -> ok <pages> <reflowable> <title> <author>
@@ -157,6 +158,9 @@ configuration and limits.
 
 `src/test/*.sh` compile a C test against the same headers with the host
 compiler and ASan/UBSan, using a scratch directory and mock device paths
-(`FONT_DIR`, `POWER_STATE`, etc.). They validate logic, not the physical
-panel/drivers; hardware behavior still needs a Kindle report. CI runs the
-suite with both GCC and Clang and cross-builds both editions.
+(`FONT_DIR`, `POWER_STATE`, etc.). `mupdf_client.h` is tested with a stub
+`mutool`, `comic_panels.h` with synthetic greyscale pages, and
+`fuzz_fileserver.c` replays a deterministic parser corpus (also available as
+a Clang libFuzzer run via `tools/check.sh fuzz`). They validate logic, not
+the physical panel/drivers; hardware behavior still needs a Kindle report.
+CI runs the suite with both GCC and Clang and cross-builds both editions.

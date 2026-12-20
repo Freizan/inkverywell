@@ -5,7 +5,7 @@
 # An image file holds one word: old and new boot, crash makes the home screen
 # keep crashing, hang never reaches it, and bad does not mount.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT HUP INT TERM
 D=$W/base-us/linux
@@ -233,7 +233,7 @@ while :; do
     cut_at "$n" 2>/dev/null
     calls=$(cat "$W/count")
     [ -f "$D/BOOT_OWN" ] || start
-    for i in 1 2 3; do boot; done
+    for _ in 1 2 3; do boot; done
     img=$(image)
     case "$img" in old | new) ;; *) fail "cut $n: alpine.img is $img" ;; esac
     expect "$img" "cut $n" "$img" "$img" "$([ "$img" = new ] && echo old || echo none)"
