@@ -10,7 +10,7 @@ mountpoint -q /tmp || mount -t tmpfs -o mode=1777 tmpfs /tmp
 mountpoint -q /run || mount -t tmpfs -o mode=755 tmpfs /run
 mkdir -p /var/log /run/own
 # The log lives in the image, so cap it: past 1 MB the old one becomes own.log.1.
-[ "$(wc -c < /var/log/own.log 2>/dev/null || echo 0)" -gt 1048576 ] && mv -f /var/log/own.log /var/log/own.log.1
+[ "$(wc -c 2>/dev/null < /var/log/own.log || echo 0)" -gt 1048576 ] && mv -f /var/log/own.log /var/log/own.log.1
 exec >>/var/log/own.log 2>&1
 echo "=== $(date) own-init"
 hostname -F /etc/hostname

@@ -16,7 +16,7 @@ case "$0" in
 esac
 # Keep the log from growing on the userstore for ever: past 256 KB the old
 # one moves to boot.log.1, which replaces the one before.
-[ "$(wc -c < "$D/boot.log" 2>/dev/null || echo 0)" -gt 262144 ] && mv -f "$D/boot.log" "$D/boot.log.1"
+[ "$(wc -c 2>/dev/null < "$D/boot.log" || echo 0)" -gt 262144 ] && mv -f "$D/boot.log" "$D/boot.log.1"
 exec >>"$D/boot.log" 2>&1
 echo "=== $(date) boot $*"
 
