@@ -35,8 +35,8 @@ int fs_name_valid(const char *name) {
 
 /* Splits a virtual path into root index and components after the root.
  * Empty vpath is handled by callers (listing roots only). */
-static int split_vpath(const fs_config *c, const char *vpath, int *root_idx, char *work, size_t workn,
-                       char **comp, int *ncomp) {
+int split_vpath(const fs_config *c, const char *vpath, int *root_idx, char *work, size_t workn,
+                char **comp, int *ncomp) {
     if (!vpath || !*vpath) return -1;
     size_t len = strlen(vpath);
     if (len > FS_VPATH_MAX) return -1;

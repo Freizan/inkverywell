@@ -214,23 +214,23 @@ static int keypad(const char *title, const char *msg, char *code, int settings, 
             continue;
         }
         touched = mono_ms();
-        int key = -1;
-        for (int i = 0; i < 12; i++) if (hit(pad_key(i), e.x, e.y)) key = i;
+        int chose = -1;
+        for (int i = 0; i < 12; i++) if (hit(pad_key(i), e.x, e.y)) chose = i;
         if (e.type == EV_DOWN) {
             if (settings && hit(back_btn, e.x, e.y)) press_on(back_btn);
-            else if (key >= 0 && !off) press_on(pad_key(key));
+            else if (chose >= 0 && !off) press_on(pad_key(chose));
             continue;
         }
         if (e.type != EV_TAP) continue;
         if (settings && hit(back_btn, e.x, e.y)) { press_forget(); return 0; }
         press_off();
-        if (key < 0 || off) continue;
-        if (key == PAD_OK) {
+        if (chose < 0 || off) continue;
+        if (chose == PAD_OK) {
             if (n) return 1;
             continue;
         }
-        if (key == PAD_DEL) { if (n) code[--n] = 0; }
-        else if (n < PASSCODE_MAX) { code[n++] = pad_labels[key][0]; code[n] = 0; } /* a digit key types its label */
+        if (chose == PAD_DEL) { if (n) code[--n] = 0; }
+        else if (n < PASSCODE_MAX) { code[n++] = pad_labels[chose][0]; code[n] = 0; } /* a digit key types its label */
         pad_dots(n);
         refresh(0, PAD_DOTS_Y - 40, W, 80, WF_GL16, 0, 0);
     }

@@ -33,6 +33,8 @@ int fs_mkdir(const fs_config *c, const char *vpath, fs_err *err);
 int fs_rename(const fs_config *c, const char *from, const char *to, int overwrite, fs_err *err);
 int fs_delete(const fs_config *c, const char *vpath, int recursive, int confirm, fs_err *err);
 
+int split_vpath(const fs_config *c, const char *vpath, int *root_idx, char *work, size_t workn,
+                char **comp, int *ncomp);
 int fs_open_dir(const fs_config *c, const char *vpath, int *out_fd, char *norm, size_t normn, fs_err *err);
 int fs_open_parent(const fs_config *c, const char *vpath, int *out_dirfd, char *out_name, size_t namen,
                    char *norm_parent, size_t normn, fs_err *err);

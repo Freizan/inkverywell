@@ -2,7 +2,7 @@
 # SSH into Inkwell on the Kindle over USB. KINDLE_IP overrides the address.
 # Commands get the full PATH, since dropbear only gives /usr/bin:/bin.
 # The first run makes a key in keys/ and says where to put its public half.
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 if [ ! -f keys/kindle_ed25519 ]; then
     mkdir -p keys
     ssh-keygen -q -t ed25519 -N '' -C inkwell -f keys/kindle_ed25519 || exit 1

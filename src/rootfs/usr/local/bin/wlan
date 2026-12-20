@@ -15,14 +15,14 @@ case "$1" in up | down) ;; *) echo "usage: wlan up|down" >&2; exit 2 ;; esac
 exec >>/var/log/own.log 2>&1
 
 [ -r /proc/device-tree/compatible ] && tr '\0' ' ' < /proc/device-tree/compatible | grep -q imx6sll || exit 0
-wifim_START_CMD_wifi= wifim_STOP_CMD=
+wifim_START_CMD_wifi='' wifim_STOP_CMD=''
 eval "$(grep -E '^(wifim_START_CMD_wifi|wifim_STOP_CMD)=' /proc/1/root/etc/sysconfig/platform_variables 2>/dev/null)"
 
 # Serialize boot/resume with the next suspend, even though up runs in the
 # background. /run is tmpfs, so a reboot never retains this lock.
 LOCK=/run/wlan.lock
 locked=0
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for _ in 1 2 3 4 5 6 7 8 9 10; do
     if mkdir "$LOCK" 2>/dev/null; then locked=1; break; fi
     sleep 1
 done
@@ -45,7 +45,7 @@ stop() {
     p=$(cat "$1")
     if pid_running "$p" "$2"; then
         kill "$p" 2>/dev/null
-        for i in 1 2 3 4 5 6 7 8 9 10; do
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
             pid_running "$p" "$2" || break
             sleep 0.5
         done
@@ -66,7 +66,7 @@ up() {
     if [ -n "$wifim_START_CMD_wifi" ] && ! lsmod | grep -q '^bcmdhd '; then
         kindle $wifim_START_CMD_wifi || return 1
         # wlan0 registers a moment after the module loads.
-        for i in 1 2 3 4 5 6 7 8 9 10; do [ -d /sys/class/net/wlan0 ] && break; sleep 0.5; done
+        for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d /sys/class/net/wlan0 ] && break; sleep 0.5; done
     fi
     ifconfig wlan0 up 2>/dev/null || { echo "wlan up: no wlan0"; return 1; }
     [ -f $WIFI ] || printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' > $WIFI

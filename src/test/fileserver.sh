@@ -4,7 +4,7 @@
 # collision and overwrite rules, mkdir/rename/delete, library rescan, the
 # inactivity shutdown (and that status never resets it), and QR encoding.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 BIN="$WORK/fileserver"
 SERVER_PID=""
@@ -32,10 +32,12 @@ printf 'orphan' > "$WORK/us/documents/.inkwell-part-deadbeef"
 
 $PY "$ROOT/src/fileserver/embed.py" "$WORK/web.c" "$ROOT/src/fileserver/web"
 CFLAGS="-std=gnu11 -O1 -g -Wall -Wno-unused-function -fno-omit-frame-pointer -fsanitize=address,undefined -DFILESERVER_TEST_HOOKS"
-DEFS="-DFS_RUNTIME_DIR=\"$WORK/run\" -DFS_PERSIST_DIR=\"$WORK/us/linux\" -DFS_USERSTORE=\"$WORK/us\" -DFS_PROTECTED_DIR=\"$WORK/us/linux\" -DFS_DOCS_DIR=\"$WORK/us/documents\" -DFS_NOTES_DIR=\"$WORK/us/notes\""
 # shellcheck disable=SC2086
-${CC:-cc} $CFLAGS $DEFS -I"$ROOT/src/fileserver" \
-    "$ROOT/src/fileserver/"*.c "$WORK/web.c" -o "$BIN"
+${CC:-cc} $CFLAGS \
+    -DFS_RUNTIME_DIR="\"$WORK/run\"" -DFS_PERSIST_DIR="\"$WORK/us/linux\"" \
+    -DFS_USERSTORE="\"$WORK/us\"" -DFS_PROTECTED_DIR="\"$WORK/us/linux\"" \
+    -DFS_DOCS_DIR="\"$WORK/us/documents\"" -DFS_NOTES_DIR="\"$WORK/us/notes\"" \
+    -I"$ROOT/src/fileserver" "$ROOT/src/fileserver/"*.c "$WORK/web.c" -o "$BIN"
 # shellcheck disable=SC2086
 ${CC:-cc} $CFLAGS -I"$ROOT/src/fileserver" \
     "$ROOT/src/test/fileserver_qr.c" "$ROOT/src/fileserver/qr.c" -o "$WORK/qrcheck"
