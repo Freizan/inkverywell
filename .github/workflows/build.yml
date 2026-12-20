@@ -39,7 +39,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: downloads
-          key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'build-rootfs.sh') }}
+          key: downloads-${{ hashFiles('tools/fetch.sh', 'tools/get-models.sh', 'tools/apkdeps.py', 'tools/packages.conf', 'tools/apkindex.sha256', 'build-rootfs.sh') }}
       - name: Cross-build everything and verify the install package
         run: tools/in-alpine.sh "QUICK_ONLY=1 tools/fetch.sh && INKWELL_VERSION=${{ steps.version.outputs.version }} tools/check.sh package"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

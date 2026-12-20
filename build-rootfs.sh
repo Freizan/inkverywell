@@ -17,10 +17,11 @@ e2() { for d in /opt/homebrew/opt/e2fsprogs/sbin /usr/local/opt/e2fsprogs/sbin /
 # Alpine keeps debugfs in a different directory from mke2fs.
 MKE2FS=$(e2 mke2fs) DEBUGFS=$(e2 debugfs) E2FSCK=$(e2 e2fsck)
 TZ_NAME="${TZ_NAME:-UTC}"
-MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.24
 # mupdf-tools renders PDF and EPUB pages for Books and arXiv, and python3 runs
-# the code Quill writes in the terminal.
-PKGS="dropbear dropbear-scp dropbear-dbclient busybox-extras wpa_supplicant tzdata curl mupdf-tools python3 python3-pyc"
+# the code Quill writes in the terminal. The shared list is cached offline by
+# tools/fetch.sh.
+# shellcheck source=tools/packages.conf
+. tools/packages.conf
 
 ./build-ui.sh
 ./build-doom.sh >/dev/null
@@ -38,8 +39,8 @@ mkdir -p "$S/usr/local/share/inkwell/pkgs"
 for rp in $(python3 tools/apkdeps.py downloads/APKINDEX.main,downloads/APKINDEX.community $PKGS); do
     p=${rp#*/}
     if [ ! -f "$A/$p.apk" ]; then
-        curl -sf --retry 3 -o "$A/$p.apk.part" "$MIRROR/${rp%%/*}/armv7/$p.apk"
-        mv "$A/$p.apk.part" "$A/$p.apk"
+        echo "missing $A/$p.apk; run tools/fetch.sh first" >&2
+        exit 1
     fi
     cp "$A/$p.apk" "$S/usr/local/share/inkwell/pkgs/"
     tar -xpzf "$A/$p.apk" -C "$S" --exclude '.SIGN*' --exclude '.PKGINFO' --exclude '.pre-*' --exclude '.post-*' --exclude '.trigger'
