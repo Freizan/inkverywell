@@ -1,19 +1,13 @@
-# Every push to main and every release tag runs the tests under ASan and
-# UBSan and builds the Kindle install package (all apps, Quill, Doom and the
-# Linux image) as a downloadable artifact. Pull requests are verified before
-# merge by the stricter PR Gate workflow. A v* tag, or running the workflow by
-# hand with a version, also publishes the package as a GitHub release.
+# Every push to main runs the tests under ASan and UBSan and builds the
+# Kindle install package (all apps, Quill, Doom and the Linux image) as a
+# downloadable artifact. Pull requests are verified before merge by the
+# stricter PR Gate workflow. Publishing a GitHub release is handled by the
+# Release workflow, triggered by a v* tag or by hand.
 name: Build
 
 on:
   push:
     branches: ["main"]
-    tags: ["v*"]
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Version, such as 1.2.0 (a hyphen, as in 1.2.0-rc.1, makes a prerelease)
-        required: true
 
 permissions:
   contents: read
@@ -21,6 +15,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run the tests under ASan and UBSan
@@ -31,20 +26,13 @@ jobs:
 
   package:
     runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.version.outputs.version }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: version
         name: Pick the version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          case "$GITHUB_REF_TYPE" in
-            tag) V=${GITHUB_REF_NAME#v} ;;
-            *) V=${INPUT_VERSION:-${GITHUB_SHA::7}} ;;
-          esac
-          case "$V" in ""|*[!0-9A-Za-z.-]*) echo "bad version: $V" >&2; exit 1 ;; esac
+          V=${GITHUB_SHA::7}
           echo "version=$V" >> "$GITHUB_OUTPUT"
       # The sysroot, Alpine packages, llama.cpp, the Doom WAD and the quick
       # model: about 300 MB that rarely change.
@@ -58,42 +46,5 @@ jobs:
         with:
           path: dist/Inkwell-${{ steps.version.outputs.version }}.zip
           archive: false
+          if-no-files-found: error
           retention-days: 14
-
-  release:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    needs: [test, package]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: Inkwell-${{ needs.package.outputs.version }}.zip
-          path: dist
-          skip-decompress: true # keep the zip; by default it is unpacked
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          V: ${{ needs.package.outputs.version }}
-        run: |
-          cd dist && sha256sum "Inkwell-$V.zip" > SHA256SUMS && cd ..
-          case "$V" in *-*) PRE=--prerelease ;; *) PRE= ;; esac
-          case "$(cat release-target)" in
-            common)
-              TITLE="Inkwell $V — Common (PW3/PW4)"
-              printf '%s\n\n' 'Common edition for Paperwhite 3 and 4. Includes reading typography, dictionaries, highlights, notes, OPDS Library, an optional passcode, a larger home grid, and a two-hour limit on keeping SSH awake. New display policies are reserved for the PW4 edition. The final image has not been boot-tested on hardware.' > /tmp/inkwell-notes.md
-              LATEST=--latest
-              ;;
-            pw4)
-              TITLE="Inkwell $V — Paperwhite 4"
-              printf '%s\n\n' 'Paperwhite 4 edition only. Includes the common reading features, OPDS Library, optional passcode, larger home grid and two-hour SSH awake limit, plus landscape reading, improved refresh scheduling and typing, and configurable full flashes. Contributors exercised these features on PW4 firmware 5.18.1; the final image has not been boot-tested. Includes the PW4 Wi-Fi suspend/resume fix from #24 (reported fixed on firmware 5.18.1). The final integration and image still need physical testing.' > /tmp/inkwell-notes.md
-              LATEST=--latest=false
-              ;;
-            *) exit 1 ;;
-          esac
-          if [ -n "$PRE" ]; then LATEST=--latest=false; fi
-          cat .github/release-notes.md >> /tmp/inkwell-notes.md
-          gh release create "v$V" dist/* --target "$GITHUB_SHA" --title "$TITLE" \
-            --notes-file /tmp/inkwell-notes.md $PRE $LATEST

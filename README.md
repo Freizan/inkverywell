@@ -250,7 +250,16 @@ Quill's model runs in `inkllm`, a small program around llama.cpp that Quill talk
 
 ## Build it yourself
 
-The build runs on macOS (Apple Silicon or Intel) and on Linux. On Linux, the simplest way is an Alpine container with `clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra perl-utils curl zip binutils`, and with Docker `tools/in-alpine.sh 'QUICK_ONLY=1 tools/fetch.sh && tools/release.sh 1.1.0'` does it all. GitHub Actions does the same on every push and keeps the zip as a download, and a `v*` tag publishes it as a release. On macOS:
+The build runs on macOS (Apple Silicon or Intel) and on Linux. On Linux, the simplest way is an Alpine container with `clang llvm lld cmake samurai python3 e2fsprogs e2fsprogs-extra perl-utils curl zip binutils`, and with Docker `tools/in-alpine.sh 'QUICK_ONLY=1 tools/fetch.sh && tools/release.sh 1.1.0'` does it all. GitHub Actions does the same on every push to `main` and keeps the zip as a download.
+
+Releases are published by the `Release` workflow (`.github/workflows/release.yml`). Push a version tag, or run the workflow by hand from the Actions tab:
+
+```bash
+git tag v1.8.0
+git push origin v1.8.0
+```
+
+A hyphen in the version, such as `1.8.0-rc.1`, publishes a prerelease. Tag builds use the edition named in the `release-target` file; a manual run can override it with `common` or `pw4`. The workflow runs the host tests, cross-builds the package, verifies its `SHA256SUMS` and attaches `Inkwell-<version>.zip` and `SHA256SUMS` to the GitHub release. On macOS:
 
 ```bash
 brew install llvm lld cmake ninja e2fsprogs
