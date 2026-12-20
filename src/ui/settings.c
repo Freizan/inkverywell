@@ -1,10 +1,11 @@
 /* settings: restart, power off, the stock Kindle UI, the passcode (lock.h),
- * a graph of the battery over the last day (own-init logs it every ten
- * minutes), and an About card with what the device is doing. Exits 10, 11
- * or 12 to ask home (and through it own-init) for the Kindle UI, a reboot or
- * power off. */
+ * software updates (the update screen), a graph of the battery over the
+ * last day (own-init logs it every ten minutes), and an About card with
+ * what the device is doing. Exits 10, 11 or 12 to ask home (and through it
+ * own-init) for the Kindle UI, a reboot or power off. */
 #include "ui.h"
 #include "lock.h"
+#include <sys/wait.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
@@ -18,7 +19,7 @@ static void read_str(const char *path, char *out, int n) {
     if (f) { if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0; fclose(f); }
 }
 
-static rect restart_btn, off_btn, kindle_btn, passcode_btn;
+static rect restart_btn, off_btn, kindle_btn, passcode_btn, update_btn;
 
 static void about_row(int *y, const char *k, const char *v) {
     char fit[120];
@@ -83,11 +84,13 @@ static void draw(void) {
     restart_btn = (rect){MARGIN, 186, bw, 100};
     off_btn = (rect){MARGIN + bw + 40, 186, bw, 100};
     kindle_btn = (rect){MARGIN, 306, W - 2 * MARGIN, 100};
-    passcode_btn = (rect){MARGIN, 426, W - 2 * MARGIN, 100};
+    passcode_btn = (rect){MARGIN, 426, bw, 100};
+    update_btn = (rect){MARGIN + bw + 40, 426, bw, 100};
     pill(restart_btn, "Restart", 0);
     pill(off_btn, "Power off", 0);
     pill(kindle_btn, "Open the stock Kindle UI once", 0);
     pill(passcode_btn, passcode_load(hash, sizeof hash) ? "Passcode: on" : "Passcode: off", 0);
+    pill(update_btn, "Software update", 0);
 
     text(&f_serif_bold, 52, MARGIN, 550, "Battery", BLACK);
     battery_graph(MARGIN, 624, W - 2 * MARGIN, 210);
@@ -125,6 +128,21 @@ static void draw(void) {
 
     text_center(&f_hand, 40, W / 2, H - 66, "everything on this screen is yours", 0x60);
     flip();
+}
+
+/* The update screen, which exits 11 to restart into an update. */
+static int run_update(void) {
+    int st = 0;
+    wait_last_update();
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl("/usr/local/bin/update", "update", (char *)0);
+        _exit(127);
+    }
+    if (pid > 0) waitpid(pid, &st, 0);
+    input_drain();
+    screen_taken_back();
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 0;
 }
 
 /* Asks for the current passcode, if one is set. 1 when it was typed right. */
@@ -229,6 +247,7 @@ int main(void) {
             else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
             else if (hit(kindle_btn, e.x, e.y)) press_on(kindle_btn);
             else if (hit(passcode_btn, e.x, e.y)) press_on(passcode_btn);
+            else if (hit(update_btn, e.x, e.y)) press_on(update_btn);
             continue;
         }
         if (e.type != EV_TAP) continue;
@@ -237,6 +256,11 @@ int main(void) {
         if (hit(restart_btn, e.x, e.y)) return 11;
         if (hit(off_btn, e.x, e.y)) return 12;
         if (hit(kindle_btn, e.x, e.y)) return 10;
+        if (hit(update_btn, e.x, e.y)) {
+            if (run_update() == 11) return 11;
+            draw();
+            continue;
+        }
         if (hit(passcode_btn, e.x, e.y)) {
             press_forget();
             passcode_page();

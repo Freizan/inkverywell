@@ -1,0 +1,8 @@
+# What an update over Wi-Fi copies from this system into the next version,
+# one absolute path per line: a file, or a folder that replaces the new
+# version's folder. Add your own, such as a program you installed. The home
+# screen's apps carry over by themselves, and everything in linux/ on the
+# Kindle's drive stays where it is.
+/etc/own/name
+/etc/dropbear
+/root
