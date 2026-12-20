@@ -39,7 +39,7 @@ static void load_list(void) {
         buf[len] = 0;
         char *nl = strchr(buf, '\n');
         if (nl) *nl = 0;
-        snprintf(t->title, sizeof t->title, "%s", buf[0] ? buf : "Untitled");
+        snprintf(t->title, sizeof t->title, "%s", buf[0] ? buf : tr("Untitled", "Sans titre"));
         snprintf(t->preview, sizeof t->preview, "%s", nl ? nl + 1 : "");
         for (char *p = t->preview; *p; p++) if (*p == '\n') *p = ' ';
         nnotes++;
@@ -58,25 +58,28 @@ static int rows_fit(void) { return (H - LIST_Y - 60) / ROW_H; }
 static rect row_rect(int i) { return (rect){MARGIN, LIST_Y + i * ROW_H, W - 2 * MARGIN, ROW_H}; }
 
 static void draw_list(void) {
-    header("Notes");
+    header(tr("Notes", "Notes"));
     new_btn = (rect){MARGIN, 190, 300, 100};
-    pill(new_btn, "+ New note", 1);
+    pill(new_btn, tr("+ New note", "+ Nouvelle note"), 1);
     char count[32];
-    snprintf(count, sizeof count, "%d note%s", nnotes, nnotes == 1 ? "" : "s");
+    if (ui_lang() == LANG_FR) snprintf(count, sizeof count, "%d note%s", nnotes, nnotes > 1 ? "s" : "");
+    else snprintf(count, sizeof count, "%d note%s", nnotes, nnotes == 1 ? "" : "s");
     text_right(&f_ui, 34, W - MARGIN, 220, count, 0x60);
     if (!nnotes) {
         icon_page(W / 2, 640, 260);
-        text_center(&f_serif_italic, 60, W / 2, 820, "An empty notebook", 0x30);
-        text_center(&f_ui, 34, W / 2, 910, "Notes are saved as text files in /notes", 0x70);
+        text_center(&f_ui, 46, W / 2, 810, tr("An empty notebook", "Un carnet vide"), 0x30);
+        text_center(&f_ui, 34, W / 2, 910, tr("Notes are saved as text files in /notes", "Les notes sont enregistr\xC3\xA9" "es en fichiers texte dans /notes"), 0x70);
     }
     int fit = rows_fit();
     for (int i = 0; i < fit && scroll + i < nnotes; i++) {
         note *t = &notes[scroll + i];
         rect r = row_rect(i);
         char buf[200], when[64];
-        text_fit(&f_serif_bold, 52, t->title, r.w - 20, buf, sizeof buf);
-        text(&f_serif_bold, 52, r.x + 4, r.y + 18, buf, BLACK);
-        strftime(when, sizeof when, "%-d %b, %H:%M", localtime(&t->mtime));
+        text_fit(&f_ui_bold, 42, t->title, r.w - 20, buf, sizeof buf);
+        text(&f_ui_bold, 42, r.x + 4, r.y + 22, buf, BLACK);
+        struct tm *lt = localtime(&t->mtime);
+        if (ui_lang() == LANG_FR) snprintf(when, sizeof when, "%d %s, %02d:%02d", lt->tm_mday, fmt_short_month(lt->tm_mon), lt->tm_hour, lt->tm_min);
+        else strftime(when, sizeof when, "%-d %b, %H:%M", lt);
         int wx = text(&f_ui_bold, 28, r.x + 4, r.y + 96, when, 0x50) + 24;
         text_fit(&f_ui, 30, t->preview, r.x + r.w - wx, buf, sizeof buf);
         text(&f_ui, 30, wx, r.y + 94, buf, 0x70);
@@ -85,7 +88,7 @@ static void draw_list(void) {
     more_btn = (rect){0, 0, 0, 0};
     if (nnotes > fit) {
         more_btn = (rect){W / 2 - 160, H - 120, 320, 84};
-        pill(more_btn, scroll + fit < nnotes ? "More" : "Back to top", 0);
+        pill(more_btn, scroll + fit < nnotes ? tr("More", "Plus") : tr("Back to top", "Haut de page"), 0);
     }
     flip();
 }
@@ -156,10 +159,10 @@ static void draw_text_area(void) {
 }
 
 static void editor_frame(void) {
-    header("Note");
+    header(tr("Note", "Note"));
     del_btn = (rect){W - MARGIN - 220, 40, 220, 80};
-    pill(del_btn, "Delete", 0);
-    kb_enter_label = "return";
+    pill(del_btn, tr("Delete", "Supprimer"), 0);
+    kb_enter_label = tr("return", "retour");
     kb_shift = kb_sym = 0;
     kb_draw();
     draw_text_area();
@@ -179,7 +182,7 @@ static int save(const char *file) {
  * the owner would otherwise believe the note was kept. */
 static void save_or_warn(const char *file) {
     if (save(file) == 0) return;
-    toast("Couldn't save the note. Is the drive full?");
+    toast(tr("Couldn't save the note. Is the drive full?", "Impossible d'enregistrer la note. Disque plein ?"));
     sleep(3);
 }
 

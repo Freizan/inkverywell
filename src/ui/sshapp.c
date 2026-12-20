@@ -20,16 +20,6 @@
 #define KEYS_FILE "/root/.ssh/authorized_keys"
 #define PORT 2022
 
-static int ip_of(const char *ifname, char *out) {
-    struct ifreq r;
-    int s = socket(AF_INET, SOCK_DGRAM, 0), ok = -1;
-    memset(&r, 0, sizeof r);
-    strncpy(r.ifr_name, ifname, IFNAMSIZ - 1);
-    if (s >= 0 && ioctl(s, SIOCGIFADDR, &r) == 0) { strcpy(out, inet_ntoa(((struct sockaddr_in *)&r.ifr_addr)->sin_addr)); ok = 0; }
-    if (s >= 0) close(s);
-    return ok;
-}
-
 /* Runs ssh-wifi with one argument and waits for it. */
 static int helper(const char *arg) {
     pid_t pid = fork();
@@ -113,13 +103,18 @@ static void card_row(int y, const char *k, const char *v, unsigned char ink) {
 
 static void draw_state(void) {
     fill(0, STATE_Y - 10, W, CARD_Y - STATE_Y - 10, WHITE);
-    text(&f_serif_bold, 64, MARGIN, STATE_Y - 10, on ? "SSH over Wi-Fi is on" : "SSH over Wi-Fi is off", BLACK);
-    const char *sub = !on ? "Turn it on to log in to this Kindle from another computer."
-                    : ip[0] ? "Another computer on the same Wi-Fi can log in with:"
-                            : "Waiting for Wi-Fi. Join a network in the Wi-Fi app.";
+    text(&f_ui_bold, 50, MARGIN, STATE_Y + 2,
+         on ? tr("SSH over Wi-Fi is on", "SSH sur Wi-Fi est activ\xC3\xA9")
+            : tr("SSH over Wi-Fi is off", "SSH sur Wi-Fi est d\xC3\xA9sactiv\xC3\xA9"), BLACK);
+    const char *sub = !on ? tr("Turn it on to log in to this Kindle from another computer.",
+                               "Activez-le pour vous connecter \xC3\xA0 ce Kindle depuis un ordinateur.")
+                    : ip[0] ? tr("Another computer on the same Wi-Fi can log in with:",
+                                 "Sur le m\xC3\xAAme Wi-Fi, connectez-vous avec :")
+                            : tr("Waiting for Wi-Fi. Join a network in the Wi-Fi app.",
+                                 "En attente du Wi-Fi. Rejoignez un r\xC3\xA9seau dans l'app Wi-Fi.");
     char fit[160];
-    text_fit(&f_ui, 32, sub, W - 2 * MARGIN, fit, sizeof fit);
-    text(&f_ui, 32, MARGIN, STATE_Y + 82, fit, 0x40);
+    text_fit(&f_ui, 30, sub, W - 2 * MARGIN, fit, sizeof fit);
+    text(&f_ui, 30, MARGIN, STATE_Y + 82, fit, 0x40);
 }
 
 static void draw_card(void) {
@@ -128,44 +123,45 @@ static void draw_card(void) {
     rrect_line(MARGIN, CARD_Y, W - 2 * MARGIN, CARD_H, 24, 3, on ? BLACK : 0xA0);
     unsigned char ink = on ? BLACK : 0x90;
     snprintf(port, sizeof port, "%d", PORT);
-    card_row(CARD_Y + 30, "Address", ip[0] ? ip : "not on Wi-Fi", ink);
+    card_row(CARD_Y + 30, tr("Address", "Adresse"), ip[0] ? ip : tr("not on Wi-Fi", "hors Wi-Fi"), ink);
     card_row(CARD_Y + 86, "Port", port, ink);
-    card_row(CARD_Y + 142, "User", "root", ink);
+    card_row(CARD_Y + 142, tr("User", "Utilisateur"), "root", ink);
     rrect_fill(MARGIN + 24, CARD_Y + 210, W - 2 * MARGIN - 48, 92, 16, on ? 0xE8 : 0xF4);
-    snprintf(cmd, sizeof cmd, "ssh -p %d root@%s", PORT, ip[0] ? ip : "<address>");
+    snprintf(cmd, sizeof cmd, "ssh -p %d root@%s", PORT, ip[0] ? ip : tr("<address>", "<adresse>"));
     text_fit(&f_mono, 34, cmd, W - 2 * MARGIN - 96, fit, sizeof fit);
     text_center(&f_mono, 34, W / 2, CARD_Y + 236, fit, ink);
 }
 
 static void draw_controls(void) {
     power_btn = (rect){MARGIN, POWER_Y, W - 2 * MARGIN, 110};
-    pill(power_btn, on ? "Turn off" : "Turn on", !on);
+    pill(power_btn, on ? tr("Turn off", "D\xC3\xA9sactiver") : tr("Turn on", "Activer"), !on);
 
     fill(0, AWAKE_Y - 10, W, LOGIN_Y - AWAKE_Y - 10, WHITE);
     awake_btn = (rect){W - MARGIN - 190, AWAKE_Y + 4, 190, 90};
-    text(&f_ui_bold, 36, MARGIN, AWAKE_Y + 6, "Keep on while asleep", BLACK);
-    text(&f_ui, 26, MARGIN, AWAKE_Y + 58, "For 2 hours after it sleeps, then it suspends", 0x60);
-    pill(awake_btn, awake ? "On" : "Off", awake);
+    text(&f_ui_bold, 36, MARGIN, AWAKE_Y + 6, tr("Keep on while asleep", "Garder actif en veille"), BLACK);
+    text(&f_ui, 26, MARGIN, AWAKE_Y + 58, tr("For 2 hours after it sleeps, then it suspends", "Reste actif 2 h apr\xC3\xA8s la veille, puis se suspend"), 0x60);
+    pill(awake_btn, awake ? tr("On", "Oui") : tr("Off", "Non"), awake);
 
     fill(0, LOGIN_Y - 10, W, H - LOGIN_Y + 10, WHITE);
-    text(&f_serif_bold, 52, MARGIN, LOGIN_Y, "Logging in", BLACK);
+    text(&f_ui_bold, 42, MARGIN, LOGIN_Y + 6, tr("Logging in", "Authentification"), BLACK);
     char buf[96];
-    text(&f_ui, 32, MARGIN, LOGIN_Y + 84, "Password", 0x60);
-    text_right(&f_ui_bold, 32, W - MARGIN, LOGIN_Y + 84, pw ? "set" : "not set", BLACK);
-    text(&f_ui, 32, MARGIN, LOGIN_Y + 134, "Keys in linux/authorized_keys", 0x60);
+    text(&f_ui, 32, MARGIN, LOGIN_Y + 84, tr("Password", "Mot de passe"), 0x60);
+    text_right(&f_ui_bold, 32, W - MARGIN, LOGIN_Y + 84, pw ? tr("set", "d\xC3\xA9" "fini") : tr("not set", "aucun"), BLACK);
+    text(&f_ui, 32, MARGIN, LOGIN_Y + 134, tr("Keys in linux/authorized_keys", "Cl\xC3\xA9s dans linux/authorized_keys"), 0x60);
     snprintf(buf, sizeof buf, "%d", keys);
-    text_right(&f_ui_bold, 32, W - MARGIN, LOGIN_Y + 134, keys ? buf : "none", BLACK);
+    text_right(&f_ui_bold, 32, W - MARGIN, LOGIN_Y + 134, keys ? buf : tr("none", "aucune"), BLACK);
 
     int bw = (W - 2 * MARGIN - 40) / 2;
     set_btn = (rect){MARGIN, PASS_BTN_Y, pw ? bw : W - 2 * MARGIN, 100};
     remove_btn = pw ? (rect){MARGIN + bw + 40, PASS_BTN_Y, bw, 100} : (rect){0, 0, 0, 0};
-    pill(set_btn, pw ? "Change password" : "Set a password", 0);
-    if (pw) pill(remove_btn, "Remove password", 0);
+    pill(set_btn, pw ? tr("Change password", "Changer le mot de passe") : tr("Set a password", "D\xC3\xA9" "finir un mot de passe"), 0);
+    if (pw) pill(remove_btn, tr("Remove password", "Supprimer"), 0);
 
-    const char *hint = "Anyone on the same network can try a password, so make it long.";
+    const char *hint = tr("Anyone on the same network can try a password, so make it long.",
+                          "Toute personne sur le m\xC3\xAAme r\xC3\xA9seau peut tenter un mot de passe : choisissez-le long.");
     char fit[160];
-    text_fit(&f_ui, 28, hint, W - 2 * MARGIN, fit, sizeof fit);
-    text_center(&f_ui, 28, W / 2, H - 120, fit, 0x60);
+    text_fit(&f_ui, 26, hint, W - 2 * MARGIN, fit, sizeof fit);
+    text_center(&f_ui, 26, W / 2, H - 120, fit, 0x60);
 }
 
 static void draw_page(void) {
@@ -191,26 +187,28 @@ static void message(const char *msg) {
 static int set_password(void) {
     char a[128] = "";
     int ok = 0;
-    if (!text_entry("SSH password", "A password for root, at least 8 characters", a, sizeof a, 0)) goto out;
-    if (strlen(a) < 8) { draw_page(); message("Use at least 8 characters"); goto out; }
+    if (!text_entry(tr("SSH password", "Mot de passe SSH"),
+                    tr("A password for root, at least 8 characters", "Un mot de passe pour root, 8 caract\xC3\xA8res min."),
+                    a, sizeof a, 0)) goto out;
+    if (strlen(a) < 8) { draw_page(); message(tr("Use at least 8 characters", "Utilisez au moins 8 caract\xC3\xA8res")); goto out; }
 
     static const char abc[] = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     unsigned char rnd[16];
     char salt[3 + 16 + 2];
     int fd = open("/dev/urandom", O_RDONLY);
-    if (fd < 0 || read(fd, rnd, sizeof rnd) != sizeof rnd) { if (fd >= 0) close(fd); draw_page(); message("Couldn't make a salt"); goto out; }
+    if (fd < 0 || read(fd, rnd, sizeof rnd) != sizeof rnd) { if (fd >= 0) close(fd); draw_page(); message(tr("Couldn't make a salt", "Erreur interne (sel)")); goto out; }
     close(fd);
     memcpy(salt, "$6$", 3);
     for (int i = 0; i < 16; i++) salt[3 + i] = abc[rnd[i] & 63];
     strcpy(salt + 19, "$");
     const char *hash = crypt(a, salt);
-    if (!hash || strncmp(hash, "$6$", 3)) { draw_page(); message("Couldn't hash the password"); goto out; }
+    if (!hash || strncmp(hash, "$6$", 3)) { draw_page(); message(tr("Couldn't hash the password", "Erreur de hachage")); goto out; }
 
     FILE *f = fopen(PASSWORD_FILE ".new", "w");
     if (!f || fprintf(f, "%s\n", hash) < 0 || fflush(f) || fsync(fileno(f))) {
         if (f) fclose(f);
         draw_page();
-        message("Couldn't save the password");
+        message(tr("Couldn't save the password", "Impossible d'enregistrer le mot de passe"));
         goto out;
     }
     fclose(f);
@@ -229,13 +227,13 @@ static void turn_on(void) {
         read_state();
         draw_page();
     }
-    toast("Starting...");
+    toast(tr("Starting...", "D\xC3\xA9marrage..."));
     set_flag(SSH_WIFI_FLAG, 1);
     helper("start");
     for (int i = 0; i < 10 && !running(); i++) usleep(200000);
     read_state();
     draw_page();
-    if (!on) { set_flag(SSH_WIFI_FLAG, 0); message("The SSH server didn't start"); }
+    if (!on) { set_flag(SSH_WIFI_FLAG, 0); message(tr("The SSH server didn't start", "Le serveur SSH n'a pas d\xC3\xA9marr\xC3\xA9")); }
 }
 
 static void turn_off(void) {
@@ -251,7 +249,8 @@ static void remove_password(void) {
     helper("password");
     read_state();
     draw_page();
-    message(on && !keys ? "Password removed. Nobody can log in now." : "Password removed");
+    message(on && !keys ? tr("Password removed. Nobody can log in now.", "Mot de passe supprim\xC3\xA9. Connexion impossible.")
+                        : tr("Password removed", "Mot de passe supprim\xC3\xA9"));
 }
 
 int main(void) {
@@ -303,7 +302,7 @@ int main(void) {
             int ok = set_password();
             read_state();
             draw_page();
-            if (ok) message("Password saved");
+            if (ok) message(tr("Password saved", "Mot de passe enregistr\xC3\xA9"));
             continue;
         }
         if (pw && hit(remove_btn, e.x, e.y)) { press_forget(); remove_password(); continue; }

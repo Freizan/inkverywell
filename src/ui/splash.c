@@ -5,15 +5,25 @@
 #include "ui.h"
 #include <time.h>
 
+static const char *tr_splash(const char *s) {
+    if (ui_lang() != LANG_FR) return s;
+    if (!strcmp(s, "waking up")) return "r\xC3\xA9veil en cours";
+    if (!strcmp(s, "press power now for the stock Kindle UI")) return "appuyez sur marche maintenant pour l'interface Kindle";
+    if (!strcmp(s, "powered off")) return "\xC3\xA9teint";
+    if (!strcmp(s, "off to the Kindle UI")) return "retour \xC3\xA0 l'interface Kindle";
+    if (!strcmp(s, "restarting")) return "red\xC3\xA9marrage";
+    return s;
+}
+
 int main(int argc, char **argv) {
     int wait_s = 0, a = 1;
     if (a + 1 < argc && strcmp(argv[a], "-w") == 0) { wait_s = atoi(argv[a + 1]); a += 2; }
     if (fb_open() || fonts_load()) return 2;
     fill(0, 0, W, H, WHITE);
     icon_drop(W / 2, H / 2 - 230, 300);
-    text_center(&f_serif_bold, 150, W / 2, H / 2 - 40, "Inkwell", BLACK);
-    if (a < argc) text_center(&f_serif_italic, 56, W / 2, H / 2 + 150, argv[a++], 0x40);
-    if (a < argc) text_center(&f_ui, 32, W / 2, H - 160, argv[a++], 0x70);
+    text_center(&f_heavy, 124, W / 2, H / 2 - 30, "Inkwell", BLACK);
+    if (a < argc) text_center(&f_ui, 44, W / 2, H / 2 + 148, tr_splash(argv[a++]), 0x40);
+    if (a < argc) text_center(&f_ui, 30, W / 2, H - 160, tr_splash(argv[a++]), 0x70);
     first_page_pending = 0; /* waiting on it would only slow the boot */
     refresh(0, 0, W, H, WF_GC16, 1, 0);
     if (!wait_s) return 0;

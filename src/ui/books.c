@@ -41,6 +41,8 @@
 #define VIEW_H (H - FOOT)
 
 #include "readerstyle.h"
+#include "mupdf_client.h"
+#include "comic_panels.h"
 #include "wordsel.h"
 #include "stardict.h"
 #include "lookup.h"
@@ -53,122 +55,10 @@ static const int EMS[] = {20, 24, 27, 30, 34, 38, 44, 52};
 /* Orientation, for each book, in the order of eink.h's UPRIGHT,
  * TURNED_RIGHT and TURNED_LEFT. */
 static const char *const TURNS[] = {"Upright", "Turned right", "Turned left"};
-
-/* ---- the render helper ----------------------------------------------------------- */
-
-static int rin = -1, rout = -1;
-static pid_t rpid;
-static char rbuf[65536];
-static int rlen;
-
-/* MuPDF's answers go through a pseudo-terminal rather than a pipe: on a
- * pipe the C library holds output back in a buffer, and later answers only
- * arrived when mutool quit. A terminal is flushed at every line. */
-static void helper_start(void) {
-    int to[2], m, sl;
-    if (pipe(to) || openpty(&m, &sl, 0, 0, 0)) return;
-    struct termios t;
-    tcgetattr(sl, &t);
-    cfmakeraw(&t);
-    tcsetattr(sl, TCSANOW, &t);
-    rpid = fork();
-    if (rpid == 0) {
-        dup2(to[0], 0);
-        dup2(sl, 1);
-        close(to[1]);
-        close(m);
-        close(sl);
-        int null = open("/dev/null", O_WRONLY);
-        dup2(null, 2);
-        execlp("mutool", "mutool", "run", "/usr/local/share/inkwell/render.js", (char *)0);
-        _exit(127);
-    }
-    close(to[0]);
-    close(sl);
-    rin = to[1];
-    rout = m;
-    rlen = 0;
-}
-static void helper_stop(void) {
-    if (rin >= 0) close(rin);
-    if (rout >= 0) close(rout);
-    /* SIGKILL, since this also ends a helper that has hung */
-    if (rpid > 0) { kill(rpid, SIGKILL); waitpid(rpid, 0, 0); }
-    rin = rout = -1;
-    rpid = 0;
-}
-
-/* How long one answer may take. It only has to catch a hung helper, so it
- * is generous. Opening and laying out a book have no limit, as before: a
- * long EPUB on this processor can take minutes, and that is not a hang. */
-#define HELPER_TIMEOUT_MS 180000
-static int helper_timeout = HELPER_TIMEOUT_MS;
-
-static int helper_line(char *out, int n) {
-    for (;;) {
-        char *nl = memchr(rbuf, '\n', rlen);
-        if (nl) {
-            int len = nl - rbuf;
-            snprintf(out, n, "%.*s", len, rbuf);
-            memmove(rbuf, nl + 1, rlen - len - 1);
-            rlen -= len + 1;
-            return 1;
-        }
-        if (rlen >= (int)sizeof rbuf - 1) rlen = 0;
-        struct pollfd p = {rout, POLLIN, 0};
-        int got;
-        do got = rout < 0 ? -1 : poll(&p, 1, helper_timeout); while (got < 0 && errno == EINTR);
-        if (got <= 0) return 0;
-        int r = read(rout, rbuf + rlen, sizeof rbuf - 1 - rlen);
-        if (r <= 0) return 0;
-        rlen += r;
-    }
-}
-
-/* One command and its answer: 1 for ok, 0 for an error answer, -1 when the
- * helper is gone or stopped answering. */
-static int ask_once(char *reply, int n, const char *cmd) {
-    reply[0] = 0;
-    if (rin < 0 || write(rin, cmd, strlen(cmd)) < 0) return -1;
-    if (!helper_line(reply, n)) return -1;
-    return !strncmp(reply, "ok", 2);
-}
-
-/* The open document and its layout, replayed into a new helper. */
-static char last_open[1200], last_layout[200];
-
-/* Sends one command and reads the answer. Returns 1 when it starts with ok.
- * MuPDF can crash or hang on a damaged file. The helper is then started
- * again, with the open book reopened, and the command tried once more, so
- * one bad page or book doesn't leave every other one unreadable. */
-static int ask(char *reply, int n, const char *fmt, ...) {
-    char cmd[1200];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(cmd, sizeof cmd - 1, fmt, ap);
-    va_end(ap);
-    strcat(cmd, "\n");
-    int is_open = !strncmp(cmd, "open\t", 5), is_layout = !strncmp(cmd, "layout\t", 7);
-    helper_timeout = is_open || is_layout ? -1 : HELPER_TIMEOUT_MS;
-    int r = ask_once(reply, n, cmd);
-    if (r < 0) {
-        char tmp[256];
-        fprintf(stderr, "books: render helper failed, restarting it\n");
-        helper_stop();
-        helper_start();
-        rlen = 0;
-        /* A book that broke the helper while opening would only do it
-         * again, so that is not retried. The fresh helper serves the next. */
-        int t = helper_timeout;
-        helper_timeout = -1; /* reopening is an open and a layout */
-        if (is_open) r = -1;
-        else if (last_open[0] && ask_once(tmp, sizeof tmp, last_open) != 1) r = -1;
-        else if (!is_layout && last_layout[0] && ask_once(tmp, sizeof tmp, last_layout) != 1) r = -1;
-        else { helper_timeout = t; r = ask_once(reply, n, cmd); }
-    }
-    if (r == 1 && is_open) { snprintf(last_open, sizeof last_open, "%s", cmd); last_layout[0] = 0; }
-    if (r == 1 && is_layout) snprintf(last_layout, sizeof last_layout, "%s", cmd);
-    return r == 1;
+static const char *tr_turn(int v) {
+    if (v == 1) return tr("Turned right", "Tourn\xC3\xA9 \xC3\xA0 droite");
+    if (v == 2) return tr("Turned left", "Tourn\xC3\xA9 \xC3\xA0 gauche");
+    return tr("Upright", "Droit");
 }
 
 /* The i-th tab-separated field of a line. */
@@ -184,8 +74,6 @@ static int field_int(const char *line, int i) { char b[32]; field(line, i, b, si
 static float field_float(const char *line, int i) { char b[32]; field(line, i, b, sizeof b); return (float)atof(b); }
 
 /* ---- grey images ------------------------------------------------------------------ */
-
-typedef struct { int w, h; unsigned char *px; } image;
 
 static int read_pgm(const char *path, image *im) {
     FILE *f = fopen(path, "rb");
@@ -390,96 +278,6 @@ static int content_box(int page, float pw, float ph, float *bx0, float *by0, flo
     return 0;
 }
 
-/* ---- comic panels ----------------------------------------------------------------- */
-
-/* Finds the panels on a comic page by cutting it along its gutters, the
- * blank strips between panels: first into rows, then each row into
- * columns, and again inside those, so the order is the reading order (top
- * to bottom, left to right). Gutters can be white or black; the page's
- * border says which. Works on a small render, in its pixels. */
-#define PN_MAX 23
-typedef struct { int x0, y0, x1, y1; } pbox;
-static const unsigned char *pn_px;
-static int pn_w, pn_dark, pn_gap;
-static pbox pn_out[64];
-static int pn_n;
-
-static int pn_ink(int x, int y) { int v = pn_px[y * pn_w + x]; return pn_dark ? v > 60 : v < 225; }
-static int pn_count(int vertical, int i, int a0, int a1) {
-    int n = 0;
-    for (int k = a0; k < a1; k++) n += vertical ? pn_ink(i, k) : pn_ink(k, i);
-    return n;
-}
-
-/* Shrinks a box to the ink inside it. 0 when nothing worth showing is left. */
-static int pn_trim(pbox *b) {
-    int tw = (b->x1 - b->x0) / 100, th = (b->y1 - b->y0) / 100;
-    while (b->y0 < b->y1 && pn_count(0, b->y0, b->x0, b->x1) <= tw) b->y0++;
-    while (b->y1 > b->y0 && pn_count(0, b->y1 - 1, b->x0, b->x1) <= tw) b->y1--;
-    while (b->x0 < b->x1 && pn_count(1, b->x0, b->y0, b->y1) <= th) b->x0++;
-    while (b->x1 > b->x0 && pn_count(1, b->x1 - 1, b->y0, b->y1) <= th) b->x1--;
-    return b->x1 - b->x0 > 6 && b->y1 - b->y0 > 6;
-}
-
-static void pn_cut(pbox b, int vertical, int depth) {
-    if (!pn_trim(&b)) return;
-    for (int pass = 0; pass < 2; pass++, vertical = !vertical) {
-        int a0 = vertical ? b.x0 : b.y0, a1 = vertical ? b.x1 : b.y1;
-        int c0 = vertical ? b.y0 : b.x0, c1 = vertical ? b.y1 : b.x1;
-        int tol = (c1 - c0) / 100; /* a balloon tail or a stray line may cross a gutter */
-        int cuts[33], nc = 0, start = a0, run = 0;
-        for (int i = a0; i < a1; i++) {
-            if (pn_count(vertical, i, c0, c1) <= tol) { run++; continue; }
-            if (run >= pn_gap && nc < 32) { cuts[nc++] = start; cuts[nc++] = i - run; start = i; }
-            run = 0;
-        }
-        if (nc == 0 || depth >= 5) continue;
-        if (nc < 32) { cuts[nc++] = start; cuts[nc++] = a1; }
-        for (int k = 0; k + 1 < nc; k += 2) {
-            pbox s = b;
-            if (vertical) { s.x0 = cuts[k]; s.x1 = cuts[k + 1]; } else { s.y0 = cuts[k]; s.y1 = cuts[k + 1]; }
-            pn_cut(s, !vertical, depth + 1);
-        }
-        return;
-    }
-    if (pn_n < (int)(sizeof pn_out / sizeof *pn_out)) pn_out[pn_n++] = b;
-}
-
-/* Fills out[] with the panels of a w x h grey image in reading order and
- * returns how many. Fewer than 2 means the page is best seen whole. */
-static int find_panels(const image *t, pbox *out) {
-    long edge = 0, ne = 0;
-    for (int x = 0; x < t->w; x++) { edge += t->px[x] + t->px[(t->h - 1) * t->w + x]; ne += 2; }
-    for (int y = 0; y < t->h; y++) { edge += t->px[y * t->w] + t->px[y * t->w + t->w - 1]; ne += 2; }
-    pn_px = t->px; pn_w = t->w; pn_dark = edge / ne < 110;
-    pn_gap = (t->w > t->h ? t->w : t->h) / 150;
-    if (pn_gap < 2) pn_gap = 2;
-    pn_n = 0;
-    pbox page = {0, 0, t->w, t->h};
-    pn_cut(page, 0, 0);
-    if (pn_n < 2) return 0;
-    /* Specks (a sound effect between panels, a page number) join the panel
-     * before them instead of getting a screen of their own. */
-    long area = 0;
-    for (int i = 0; i < pn_n; i++) area += (long)(pn_out[i].x1 - pn_out[i].x0) * (pn_out[i].y1 - pn_out[i].y0);
-    int n = 0;
-    for (int i = 0; i < pn_n; i++) {
-        pbox b = pn_out[i];
-        long a = (long)(b.x1 - b.x0) * (b.y1 - b.y0);
-        int tiny = a * 33 < area;
-        if (tiny && (n > 0 || i + 1 < pn_n)) {
-            pbox *m = n > 0 ? &out[n - 1] : &pn_out[i + 1];
-            if (b.x0 < m->x0) m->x0 = b.x0;
-            if (b.y0 < m->y0) m->y0 = b.y0;
-            if (b.x1 > m->x1) m->x1 = b.x1;
-            if (b.y1 > m->y1) m->y1 = b.y1;
-            continue;
-        }
-        if (n < PN_MAX) out[n++] = b;
-    }
-    return n >= 2 ? n : 0;
-}
-
 /* Renders the current page if needed and works out its parts. */
 static int prepare(void) {
     char r[256];
@@ -577,7 +375,7 @@ static void paint_highlights(void); /* highlightui.h */
 static void draw_page(void) {
     fill(0, 0, W, VIEW_H, WHITE);
     if (prepare()) {
-        text_center(&f_ui_bold, 40, W / 2, VIEW_H / 2 - 30, "This page could not be drawn.", BLACK);
+        text_center(&f_ui_bold, 40, W / 2, VIEW_H / 2 - 30, tr("This page could not be drawn.", "Impossible d'afficher cette page."), BLACK);
     } else {
         region p = parts[bk.part];
         blit_dither = bk.comic;
@@ -621,8 +419,8 @@ static int pick(const char *title, item *it, int n, const char *empty, int start
             if (it[i].sub[0]) text_right(&f_ui, 28, W - MARGIN, y + 30, it[i].sub, 0x60);
             fill(MARGIN, y + ROW_H - 2, W - 2 * MARGIN, 1, 0xB0);
         }
-        if (top > 0) pill(prev_b, "Previous", 0);
-        if (top + per < n) pill(next_b, "Next", 0);
+        if (top > 0) pill(prev_b, tr("Previous", "Pr\xC3\xA9" "c\xC3\xA9" "dent"), 0);
+        if (top + per < n) pill(next_b, tr("Next", "Suivant"), 0);
         if (n > per) {
             char pgs[32];
             snprintf(pgs, sizeof pgs, "%d / %d", top / per + 1, (n + per - 1) / per);
@@ -673,7 +471,7 @@ static int show_contents(void) {
         else it[n].sub[0] = 0;
         n++;
     }
-    int k = pick("Contents", it, n, "This book has no table of contents.", -1);
+    int k = pick(tr("Contents", "Sommaire"), it, n, tr("This book has no table of contents.", "Ce livre n'a pas de sommaire."), -1);
     return k >= 0 && it[k].value >= 0 ? it[k].value : -1;
 }
 
@@ -686,10 +484,10 @@ static int show_marks(void) {
         it[i].depth = 0;
         it[i].value = bk.marks[i];
         if (ask(r, sizeof r, "text\t%d", bk.marks[i])) field(r, 1, it[i].label, sizeof it[i].label);
-        if (!it[i].label[0]) snprintf(it[i].label, sizeof it[i].label, "Page %d", bk.marks[i] + 1);
-        snprintf(it[i].sub, sizeof it[i].sub, "page %d", bk.marks[i] + 1);
+        if (!it[i].label[0]) snprintf(it[i].label, sizeof it[i].label, (ui_lang() == LANG_FR ? "Page %d" : "Page %d"), bk.marks[i] + 1);
+        snprintf(it[i].sub, sizeof it[i].sub, (ui_lang() == LANG_FR ? "page %d" : "page %d"), bk.marks[i] + 1);
     }
-    int k = pick("Bookmarks", it, bk.nmarks, "No bookmarks yet. Open the menu and tap the ribbon to add one.", -1);
+    int k = pick(tr("Bookmarks", "Signets"), it, bk.nmarks, tr("No bookmarks yet. Open the menu and tap the ribbon to add one.", "Aucun signet. Ouvrez le menu et touchez le ruban pour en ajouter un."), -1);
     return k >= 0 ? it[k].value : -1;
 }
 
@@ -706,23 +504,23 @@ static void draw_menu(void) {
     ring(cx, cy, 34, 3, BLACK);
     line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
     line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
-    text_fit(&f_serif_bold, 56, bk.title, W - 590, t, sizeof t);
-    text(&f_serif_bold, 56, back_btn.x + 110, 46, t, BLACK);
+    text_fit(&f_ui_bold, 48, bk.title, W - 590, t, sizeof t);
+    text(&f_ui_bold, 48, back_btn.x + 110, 52, t, BLACK);
     m_find = (rect){W - 400, 20, 110, 110}; /* a magnifier, to look a word up */
     ring(m_find.x + 50, m_find.y + 50, 22, 5, BLACK);
     line(m_find.x + 66, m_find.y + 66, m_find.x + 84, m_find.y + 84, 7, BLACK);
     m_text = (rect){W - 280, 20, 130, 110};
-    text_center(&f_serif_bold, 56, m_text.x + m_text.w / 2, 46, "Aa", BLACK);
+    text_center(&f_ui_bold, 52, m_text.x + m_text.w / 2, 50, "Aa", BLACK);
     m_mark = (rect){W - 140, 20, 110, 110};
     ribbon(W - 108, 40, marked(bk.page) >= 0);
     fill(0, HEADER_H - 2, W, 2, BLACK);
 
     fill(0, MENU_Y, W, H - MENU_Y, WHITE);
     fill(0, MENU_Y, W, 2, BLACK);
-    snprintf(pgline, sizeof pgline, "Page %d of %d", bk.page + 1, bk.pages);
+    snprintf(pgline, sizeof pgline, (ui_lang() == LANG_FR ? "Page %d sur %d" : "Page %d of %d"), bk.page + 1, bk.pages);
     text(&f_ui_bold, 32, MARGIN, MENU_Y + 28, pgline, BLACK);
     m_notes = bk.comic ? (rect){0, 0, 0, 0} : (rect){W - MARGIN - 260, MENU_Y + 14, 260, 64};
-    if (!bk.comic) pill(m_notes, "Highlights", 0);
+    if (!bk.comic) pill(m_notes, tr("Highlights", "Surlignages"), 0);
     m_slider = (rect){MARGIN, MENU_Y + 80, W - 2 * MARGIN, 80};
     int y = m_slider.y + 40, kx = MARGIN + (int)((W - 2 * MARGIN) * (bk.pages > 1 ? bk.page / (float)(bk.pages - 1) : 0));
     rrect_fill(MARGIN, y - 5, W - 2 * MARGIN, 10, 5, 0xC0);
@@ -732,10 +530,10 @@ static void draw_menu(void) {
     const char *lab[4];
     m_nb = 0;
     if (bk.reflow) { lab[m_nb++] = "A\xE2\x88\x92"; lab[m_nb++] = "A+"; }
-    else if (bk.comic) lab[m_nb++] = bk.mode == 2 ? "Whole page" : "Panels";
-    else lab[m_nb++] = bk.mode ? "Whole page" : "Columns";
-    lab[m_nb++] = "Contents";
-    lab[m_nb++] = "Bookmarks";
+    else if (bk.comic) lab[m_nb++] = bk.mode == 2 ? tr("Whole page", "Page enti\xC3\xA8re") : tr("Panels", "Cases");
+    else lab[m_nb++] = bk.mode ? tr("Whole page", "Page enti\xC3\xA8re") : tr("Columns", "Colonnes");
+    lab[m_nb++] = tr("Contents", "Sommaire");
+    lab[m_nb++] = tr("Bookmarks", "Signets");
     int gap = 20, bw = (W - 2 * MARGIN - (m_nb - 1) * gap) / m_nb;
     for (int i = 0; i < m_nb; i++) {
         m_b[i] = (rect){MARGIN + i * (bw + gap), H - 130, bw, 96};
@@ -772,7 +570,7 @@ static void look_up(const char *word, int at_top, int whole) {
     char typed[WORD_MAX];
     snprintf(typed, sizeof typed, "%s", word);
     while (lookup_card(typed, at_top, VIEW_H, whole) == CARD_TYPE) {
-        if (!text_entry("Look up", "Type a word to look up.", typed, sizeof typed, 0)) break;
+        if (!text_entry(tr("Look up", "Rechercher"), tr("Type a word to look up.", "Tapez un mot \xC3\xA0 rechercher."), typed, sizeof typed, 0)) break;
         draw_page();
         at_top = 0;
         whole = 1;
@@ -869,19 +667,32 @@ typedef struct { const char *label; int *value, count; } setting;
 
 static void setting_text(const setting *s, int em, char *out, int n) {
     int v = *s->value;
-    if (s->value == &style.font) snprintf(out, n, "%s", fonts[v].name);
-    else if (s->value == &style.spacing) snprintf(out, n, "%s", SPACINGS[v]);
-    else if (s->value == &style.margins) snprintf(out, n, "%s", MARGINS[v].name);
-    else if (s->value == &style.weight) snprintf(out, n, "%s", WEIGHTS[v].name);
-    else if (s->value == &bk.turn) snprintf(out, n, "%s", TURNS[v]);
+    if (s->value == &style.font) {
+        if (v == 0) snprintf(out, n, "%s", tr("Book's own", "Du livre"));
+        else if (!strcmp(fonts[v].name, "Serif")) snprintf(out, n, "%s", tr("Serif", "Serif"));
+        else snprintf(out, n, "%s", fonts[v].name);
+    }
+    else if (s->value == &style.spacing) {
+        if (v == 0) snprintf(out, n, "%s", tr("Book's own", "Du livre"));
+        else snprintf(out, n, "%s", SPACINGS[v]);
+    }
+    else if (s->value == &style.margins) {
+        static const char *const fr[] = {"\xC3\x89troites", "Normales", "Larges"};
+        snprintf(out, n, "%s", ui_lang() == LANG_FR ? fr[v] : MARGINS[v].name);
+    }
+    else if (s->value == &style.weight) {
+        static const char *const fr[] = {"Normale", "Sombre", "Tr\xC3\xA8s sombre"};
+        snprintf(out, n, "%s", ui_lang() == LANG_FR ? fr[v] : WEIGHTS[v].name);
+    }
+    else if (s->value == &bk.turn) snprintf(out, n, "%s", tr_turn(v));
     else if (s->value == &style.flash) {
         int saved = flash_pages, every;
         flash_pages = FLASHES[v];
         every = flash_every();
         flash_pages = saved;
-        if (!v) snprintf(out, n, "Default, every %d", every);
-        else if (every == 1) snprintf(out, n, "Every page");
-        else snprintf(out, n, "Every %d pages", every);
+        if (!v) snprintf(out, n, (ui_lang() == LANG_FR ? "D\xC3\xA9" "faut, tous les %d" : "Default, every %d"), every);
+        else if (every == 1) snprintf(out, n, "%s", tr("Every page", "Chaque page"));
+        else snprintf(out, n, (ui_lang() == LANG_FR ? "Toutes les %d pages" : "Every %d pages"), every);
     } else snprintf(out, n, "%d", EMS[em]);
 }
 
@@ -894,15 +705,15 @@ static void text_settings(void) {
     setting rows[7];
     int nr = 0;
     if (bk.reflow) {
-        rows[nr++] = (setting){"Font size", &em, NEMS};
-        rows[nr++] = (setting){"Font", &style.font, nfonts};
-        rows[nr++] = (setting){"Line spacing", &style.spacing, COUNT(SPACINGS)};
-        rows[nr++] = (setting){"Margins", &style.margins, COUNT(MARGINS)};
+        rows[nr++] = (setting){tr("Font size", "Taille du texte"), &em, NEMS};
+        rows[nr++] = (setting){tr("Font", "Police"), &style.font, nfonts};
+        rows[nr++] = (setting){tr("Line spacing", "Interligne"), &style.spacing, COUNT(SPACINGS)};
+        rows[nr++] = (setting){tr("Margins", "Marges"), &style.margins, COUNT(MARGINS)};
     }
-    if (!bk.comic) rows[nr++] = (setting){"Weight", &style.weight, COUNT(WEIGHTS)};
+    if (!bk.comic) rows[nr++] = (setting){tr("Weight", "Graisse"), &style.weight, COUNT(WEIGHTS)};
     if (advanced_display()) {
-        rows[nr++] = (setting){"Page flash", &style.flash, COUNT(FLASHES)};
-        rows[nr++] = (setting){"Orientation", &bk.turn, COUNT(TURNS)};
+        rows[nr++] = (setting){tr("Page flash", "Flash de page"), &style.flash, COUNT(FLASHES)};
+        rows[nr++] = (setting){tr("Orientation", "Orientation"), &bk.turn, COUNT(TURNS)};
     }
     rect less[7], more[7];
     for (int i = 0; i < nr; i++) {
@@ -912,7 +723,7 @@ static void text_settings(void) {
     }
     int dirty_row = -1;
     for (;;) {
-        header("Text");
+        header(tr("Text", "Texte"));
         for (int i = 0; i < nr; i++) {
             int y = LIST_Y + i * ROW_H;
             char v[80], fit[80];
@@ -925,7 +736,7 @@ static void text_settings(void) {
             fill(MARGIN, y + ROW_H - 2, W - 2 * MARGIN, 1, 0xB0);
         }
         if (!bk.reflow)
-            text(&f_ui, 28, MARGIN, LIST_Y + nr * ROW_H + 30, "Font, spacing and margins are for EPUB, MOBI, FB2 and text.", 0x50);
+            text(&f_ui, 28, MARGIN, LIST_Y + nr * ROW_H + 30, tr("Font, spacing and margins are for EPUB, MOBI, FB2 and text.", "Police, interligne et marges valent pour EPUB, MOBI, FB2 et le texte."), 0x50);
         if (dirty_row < 0) flip();
         else refresh(0, LIST_Y + dirty_row * ROW_H, W, ROW_H, WF_GC16, 0, 0);
         dirty_row = -1;
@@ -962,7 +773,7 @@ done:
         pg_page = -1; /* a PDF page is fitted to the screen again */
     }
     if (bk.reflow && (restyle || em != was_em || turned)) {
-        toast("Laying out the book...");
+        toast(tr("Laying out the book...", "Mise en page du livre..."));
         relayout(EMS[em], restyle);
     }
     save_state();
@@ -1013,7 +824,7 @@ static void read_book(void) {
             } else { /* on */
                 if (bk.part < bk.nparts - 1) go(bk.page, bk.part + 1);
                 else if (bk.page < bk.pages - 1) go(bk.page + 1, 0);
-                else { toast("That's the end."); }
+                else { toast(tr("That's the end.", "C'est la fin.")); }
             }
             continue;
         }
@@ -1031,7 +842,7 @@ static void read_book(void) {
             char word[WORD_MAX] = "";
             press_forget();
             menu = 0;
-            int typed = text_entry("Look up", "Type a word to look up.", word, sizeof word, 0);
+            int typed = text_entry(tr("Look up", "Rechercher"), tr("Type a word to look up.", "Tapez un mot \xC3\xA0 rechercher."), word, sizeof word, 0);
             draw_page();
             if (typed && word[0]) look_up(word, 0, 1);
             else flip();
@@ -1075,7 +886,7 @@ static void read_book(void) {
         if (bk.reflow && b <= 1) {
             int k = em_index() + (b == 0 ? -1 : 1);
             if (k < 0 || k >= NEMS) { draw_menu(); refresh(0, MENU_Y, W, H - MENU_Y, WF_GC16, 0, 0); continue; }
-            toast("Laying out the book...");
+            toast(tr("Laying out the book...", "Mise en page du livre..."));
             relayout(EMS[k], 0);
             save_state();
             draw_page();
@@ -1157,13 +968,13 @@ static void library(void) {
             for (int k = 0; dot && dot[k + 1] && k < 6; k++) fmt[k] = (char)(dot[k + 1] >= 'a' ? dot[k + 1] - 32 : dot[k + 1]), fmt[k + 1] = 0;
             snprintf(it[i].label, sizeof it[i].label, "%s", lib[i].b.title);
             if (lib[i].b.pages) snprintf(it[i].sub, sizeof it[i].sub, "%s  %d%%", fmt, (lib[i].b.page + 1) * 100 / lib[i].b.pages);
-            else snprintf(it[i].sub, sizeof it[i].sub, "%s  new", fmt);
+            else snprintf(it[i].sub, sizeof it[i].sub, "%s  %s", fmt, tr("new", "nouveau"));
             it[i].depth = 0;
         }
-        int k = pick("Books", it, nlib, "Copy EPUB, PDF or text files into documents.", -1);
+        int k = pick(tr("Books", "Livres"), it, nlib, tr("Copy EPUB, PDF or text files into documents.", "Copiez des fichiers EPUB, PDF ou texte dans documents."), -1);
         if (k < 0) return;
-        toast("Opening...");
-        if (open_book(lib[k].path)) { toast("This file could not be opened."); sleep(2); continue; }
+        toast(tr("Opening...", "Ouverture..."));
+        if (open_book(lib[k].path)) { toast(tr("This file could not be opened.", "Impossible d'ouvrir ce fichier.")); sleep(2); continue; }
         read_book();
         screen_turn(UPRIGHT);
     }
@@ -1179,8 +990,8 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         if (argc > 2) title_hint = argv[2];
         if (open_book(argv[1])) {
-            header("Books");
-            text(&f_ui, 36, MARGIN, 220, "This file could not be opened.", BLACK);
+            header(tr("Books", "Livres"));
+            text(&f_ui, 36, MARGIN, 220, tr("This file could not be opened.", "Impossible d'ouvrir ce fichier."), BLACK);
             flip();
             sleep(2);
         } else read_book();

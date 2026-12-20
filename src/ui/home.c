@@ -22,32 +22,6 @@ static app apps[MAX_APPS];
 static int napps;
 static char device_name[64] = "Inkwell";
 
-static int read_int(const char *path) {
-    FILE *f = fopen(path, "r");
-    int v = -1;
-    if (f) { if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); }
-    return v;
-}
-static void read_str(const char *path, char *out, int n) {
-    FILE *f = fopen(path, "r");
-    out[0] = 0;
-    if (f) { if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0; fclose(f); }
-}
-static void write_int(const char *path, int v) {
-    FILE *f = fopen(path, "w");
-    if (f) { fprintf(f, "%d\n", v); fclose(f); }
-}
-
-static int ip_of(const char *ifname, char *out) {
-    struct ifreq r;
-    int s = socket(AF_INET, SOCK_DGRAM, 0), ok = -1;
-    memset(&r, 0, sizeof r);
-    strncpy(r.ifr_name, ifname, IFNAMSIZ - 1);
-    if (s >= 0 && ioctl(s, SIOCGIFADDR, &r) == 0) { strcpy(out, inet_ntoa(((struct sockaddr_in *)&r.ifr_addr)->sin_addr)); ok = 0; }
-    if (s >= 0) close(s);
-    return ok;
-}
-
 static int is_app_line(const char *line) {
     const char *a = strchr(line, '|');
     return line[0] != '#' && a && strchr(a + 1, '|');
@@ -148,15 +122,24 @@ static void draw_status(void) {
     }
 }
 
+static void sync_tz_env(void) {
+    char tz[64];
+    read_str("/mnt/us/linux/timezone", tz, sizeof tz);
+    if (!tz[0]) read_str("/etc/timezone", tz, sizeof tz);
+    if (tz[0]) setenv("TZ", tz, 1);
+    tzset();
+}
+
 static void draw_clock(void) {
     char hm[16], date[64];
+    sync_tz_env();
     time_t now = time(0);
     struct tm *tm = localtime(&now);
     strftime(hm, sizeof hm, "%H:%M", tm);
-    strftime(date, sizeof date, "%A, %-d %B", tm);
+    fmt_long_date(tm, date, sizeof date);
     fill(0, CLOCK_Y, W, RULE_Y - 20 - CLOCK_Y, WHITE);
-    text(&f_serif_bold, 290, MARGIN - 8, CLOCK_Y - 20, hm, BLACK);
-    text(&f_serif_italic, 62, MARGIN, DATE_Y, date, 0x30);
+    text(&f_ui_bold, 224, MARGIN - 6, CLOCK_Y + 8, hm, BLACK);
+    text(&f_ui, 46, MARGIN, DATE_Y + 12, date, 0x40);
 }
 
 static int app_at(int x, int y) {
@@ -177,7 +160,7 @@ static void draw_app(const app *a) {
     cy = a->r.y + (int)(92 * k);
     ring(cx, cy, 78 * k, 3, 0x40);
     icon(a->icon, cx, cy, 128 * k);
-    text_center(&f_ui_bold, k < 1 ? 28 : 32, cx, a->r.y + (int)(186 * k) - (k < 1 ? 4 : 0), a->label, BLACK);
+    text_center(&f_ui_bold, k < 1 ? 28 : 32, cx, a->r.y + (int)(186 * k) - (k < 1 ? 4 : 0), tr_app_label(a->label), BLACK);
 }
 
 #include "frontlight.h"
@@ -239,13 +222,21 @@ static void redraw_slider(enum slider_phase phase) {
             phase == SLIDER_MOVE ? WF_A2 : WF_GC16, 0, 1);
 }
 
-static const char *const footers[] = {
+static const char *const footers_en[] = {
     "ink on glass, linux underneath",
     "write it down before it fades",
     "nothing in here answers to anyone but you",
     "the page holds still. so can you",
     "turn the page",
     "small machine, quiet mind",
+};
+static const char *const footers_fr[] = {
+    "de l'encre sur le verre, linux en dessous",
+    ("notez-le avant que \xC3\xA7" "a ne s'efface"),
+    "rien ici ne r\xC3\xA9pond \xC3\xA0 personne d'autre que vous",
+    "la page reste calme. vous le pouvez aussi",
+    "tournez la page",
+    "petite machine, esprit tranquille",
 };
 
 static void draw_home(int flash) {
@@ -256,7 +247,8 @@ static void draw_home(int flash) {
     for (int i = 0; i < napps; i++) draw_app(&apps[i]);
     draw_slider();
     time_t now = time(0);
-    text_center(&f_hand, 46, W / 2, H - 82, footers[(now / 86400) % (sizeof footers / sizeof *footers)], 0x50);
+    const char *const *ft = ui_lang() == LANG_FR ? footers_fr : footers_en;
+    text_center(&f_ui, 30, W / 2, H - 70, ft[(now / 86400) % (sizeof footers_en / sizeof *footers_en)], 0x60);
     if (flash) flip_flash(); else flip();
 }
 
@@ -274,6 +266,8 @@ static int run_app(const app *a) {
     if (pid > 0) waitpid(pid, &st, 0);
     input_drain();
     screen_taken_back();
+    lang_reload();
+    sync_tz_env();
     return WIFEXITED(st) ? WEXITSTATUS(st) : 0;
 }
 

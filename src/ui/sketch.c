@@ -81,8 +81,8 @@ static void draw_bar(void) {
     }
     clear_btn = (rect){W - MARGIN - 380, 35, 170, 80};
     save_btn = (rect){W - MARGIN - 190, 35, 190, 80};
-    pill(clear_btn, "Clear", 0);
-    pill(save_btn, "Save", 1);
+    pill(clear_btn, tr("Clear", "Effacer"), 0);
+    pill(save_btn, tr("Save", "Enregistrer"), 1);
     fill(0, BAR_H - 2, W, 2, BLACK);
 }
 
@@ -165,7 +165,7 @@ int main(void) {
             time_t now = time(0);
             strftime(path, sizeof path, DIR_SKETCH "/sketch-%Y%m%d-%H%M%S.bmp", localtime(&now));
             snapshot under = snap(60, H / 2 - 110, W - 120, 230);
-            toast(save_bmp(path) == 0 ? "Saved to the sketches folder" : "Couldn't save");
+            toast(save_bmp(path) == 0 ? tr("Saved to the sketches folder", "Enregistr\xC3\xA9 dans le dossier sketches") : tr("Couldn't save", "\xC3\x89" "chec de l'enregistrement"));
             usleep(900000);
             unsnap(&under);
             refresh(60, H / 2 - 110, W - 120, 230, WF_GL16, 0, 0);
